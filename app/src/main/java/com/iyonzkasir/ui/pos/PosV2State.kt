@@ -10,7 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.iyonzkasir.core.*
 import com.iyonzkasir.data.local.*
 import com.iyonzkasir.di.AppContainer
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class CartPick(
     val optionId: String, val groupId: String, val groupName: String,
@@ -38,20 +41,42 @@ data class CartItem(
     val lineTotal: Long get() = unitPrice * qty
 }
 
+private val photoExistsCache = ConcurrentHashMap<String, Boolean>()
+
 @Composable
 fun MenuPhotoBox(localPath: String?, remoteUrl: String?, fallbackEmoji: String = "🍽️", modifier: Modifier = Modifier) {
-    val model: Any? = remember(localPath, remoteUrl) {
-        when {
-            !localPath.isNullOrBlank() && File(localPath).exists() -> File(localPath)
+    val ctx = LocalContext.current
+    val req = remember(localPath, remoteUrl) {
+        val hasLocal = !localPath.isNullOrBlank() && photoExistsCache.getOrPut(localPath) { File(localPath).exists() }
+        val data: Any? = when {
+            hasLocal -> File(localPath!!)
             !remoteUrl.isNullOrBlank() && remoteUrl.startsWith("data:image") ->
                 runCatching { Base64.decode(remoteUrl.substringAfter("base64,"), Base64.DEFAULT) }.getOrNull()
             !remoteUrl.isNullOrBlank() -> remoteUrl
             else -> null
         }
+        val cacheKey = if (hasLocal) localPath
+        else remoteUrl?.let { if (it.startsWith("data:image")) "b64_${it.hashCode()}_${it.length}" else it }
+
+        if (data == null) null
+        else ImageRequest.Builder(ctx)
+            .data(data)
+            .apply { if (cacheKey != null) memoryCacheKey(cacheKey) }
+            .size(280)
+            .crossfade(false)
+            .build()
     }
     Box(modifier.background(AppColors.cardAlt), contentAlignment = Alignment.Center) {
-        if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else Text(fallbackEmoji, style = MaterialTheme.typography.headlineMedium)
+        if (req != null) {
+            AsyncImage(
+                model = req,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(fallbackEmoji, style = MaterialTheme.typography.headlineMedium)
+        }
     }
 }
 

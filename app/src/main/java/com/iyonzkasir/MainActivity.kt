@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -68,7 +71,14 @@ fun IyonzRoot(app: AppContainer) {
         return
     }
 
-    NavHost(navController = nav, startDestination = startDest) {
+    NavHost(
+        navController = nav,
+        startDestination = startDest,
+        enterTransition = { fadeIn(tween(150)) },
+        exitTransition = { fadeOut(tween(150)) },
+        popEnterTransition = { fadeIn(tween(150)) },
+        popExitTransition = { fadeOut(tween(150)) }
+    ) {
         composable("auth") {
             AuthEntryScreen(
                 app = app,
@@ -267,7 +277,15 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
             }
         }
     ) { pad ->
-        NavHost(shellNav, startDestination = startTab, modifier = Modifier.padding(pad)) {
+        NavHost(
+            navController = shellNav,
+            startDestination = startTab,
+            modifier = Modifier.padding(pad),
+            enterTransition = { fadeIn(tween(110)) },
+            exitTransition = { fadeOut(tween(110)) },
+            popEnterTransition = { fadeIn(tween(110)) },
+            popExitTransition = { fadeOut(tween(110)) }
+        ) {
             composable("tab_home") {
                 HomeV2Screen(
                     app = app,
