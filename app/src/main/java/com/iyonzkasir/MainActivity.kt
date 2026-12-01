@@ -14,7 +14,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
@@ -117,15 +119,22 @@ private fun RestoreFromAuthDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pulihkan Backup (.iyonz)") },
+        containerColor = AppColors.card,
+        title = { Text("Pulihkan Backup (.iyonz)", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (pickedUri == null) "Pilih File Backup" else "File Dipilih ✓")
                 }
                 if (pickedUri != null) {
-                    OutlinedTextField(pwd, { pwd = it }, label = { Text("Password Backup") },
-                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    OutlinedTextField(
+                        value = pwd,
+                        onValueChange = { pwd = it },
+                        label = { Text("Password Backup") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.brand) }
             }
@@ -137,11 +146,11 @@ private fun RestoreFromAuthDialog(onDismiss: () -> Unit) {
                         V2BackupHelper.restore(ctx, pwd, it)
                     } ?: Result.failure(Exception("Gagal membuka file"))
                     if (res.isSuccess) {
-                        msg = "✅ Berhasil! Memulai ulang..."
+                        msg = "Berhasil! Memulai ulang..."
                         delay(800); V2BackupHelper.restartApp(ctx)
-                    } else msg = "❌ ${res.exceptionOrNull()?.message}"
+                    } else msg = res.exceptionOrNull()?.message ?: "Gagal memulihkan"
                 }
-            }) { Text("Pulihkan") }
+            }) { Text("Pulihkan", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
@@ -179,32 +188,81 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
     val curRoute = backStack?.destination?.route
     val pendingWeb by app.orderRepo.observePendingWebCount(SessionManager.viewingOutletId.ifBlank { "ALL" }).collectAsState(initial = 0)
 
+    val navItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = AppColors.brand,
+        selectedTextColor = AppColors.brand,
+        indicatorColor = AppColors.brandSoft,
+        unselectedIconColor = AppColors.inkMuted,
+        unselectedTextColor = AppColors.inkMuted
+    )
+
     Scaffold(
+        containerColor = AppColors.canvas,
         topBar = {
             if (!canHome && !canManage && curRoute in tabRoutes) {
-                TopAppBar(
-                    title = { Text(user?.name ?: "iyonzkasir") },
-                    actions = {
-                        TextButton(onClick = { SessionManager.logoutStaff(ctx); onSwitchUser() }) { Text("Ganti Akun") }
-                    }
-                )
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = AppColors.card,
+                            titleContentColor = AppColors.ink
+                        ),
+                        title = { Text(user?.name ?: "iyonzkasir", fontWeight = FontWeight.Bold) },
+                        actions = {
+                            TextButton(onClick = { SessionManager.logoutStaff(ctx); onSwitchUser() }) {
+                                Text("Ganti Akun", color = AppColors.brand, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+                }
             }
         },
         bottomBar = {
             if (curRoute in tabRoutes) {
-                NavigationBar(containerColor = AppColors.card) {
-                    if (canHome) NavigationBarItem(selected = curRoute == "tab_home", onClick = { shellNav.navigate("tab_home") { popUpTo(startTab); launchSingleTop = true } },
-                        icon = { Icon(Icons.Default.Home, null) }, label = { Text("Beranda") })
-                    if (canPos) NavigationBarItem(selected = curRoute == "tab_pos", onClick = { shellNav.navigate("tab_pos") { popUpTo(startTab); launchSingleTop = true } },
-                        icon = { Icon(Icons.Default.PointOfSale, null) }, label = { Text("Kasir") })
-                    if (canAct) NavigationBarItem(selected = curRoute == "tab_activity", onClick = { activitySection = null; shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true } },
-                        icon = {
-                            BadgedBox(badge = { if (pendingWeb > 0 && SessionManager.can(AppAccess.WEB_ORDERS)) Badge { Text("$pendingWeb") } }) {
-                                Icon(Icons.Default.ReceiptLong, null)
-                            }
-                        }, label = { Text("Aktivitas") })
-                    if (canManage) NavigationBarItem(selected = curRoute == "tab_manage", onClick = { shellNav.navigate("tab_manage") { popUpTo(startTab); launchSingleTop = true } },
-                        icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Kelola") })
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+                    NavigationBar(containerColor = AppColors.card, tonalElevation = 0.dp) {
+                        if (canHome) {
+                            NavigationBarItem(
+                                selected = curRoute == "tab_home",
+                                onClick = { shellNav.navigate("tab_home") { popUpTo(startTab); launchSingleTop = true } },
+                                icon = { Icon(Icons.Default.Home, null) },
+                                label = { Text("Beranda", fontWeight = if (curRoute == "tab_home") FontWeight.SemiBold else FontWeight.Normal) },
+                                colors = navItemColors
+                            )
+                        }
+                        if (canPos) {
+                            NavigationBarItem(
+                                selected = curRoute == "tab_pos",
+                                onClick = { shellNav.navigate("tab_pos") { popUpTo(startTab); launchSingleTop = true } },
+                                icon = { Icon(Icons.Default.PointOfSale, null) },
+                                label = { Text("Kasir", fontWeight = if (curRoute == "tab_pos") FontWeight.SemiBold else FontWeight.Normal) },
+                                colors = navItemColors
+                            )
+                        }
+                        if (canAct) {
+                            NavigationBarItem(
+                                selected = curRoute == "tab_activity",
+                                onClick = { activitySection = null; shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true } },
+                                icon = {
+                                    BadgedBox(badge = { if (pendingWeb > 0 && SessionManager.can(AppAccess.WEB_ORDERS)) Badge(containerColor = AppColors.brand) { Text("$pendingWeb") } }) {
+                                        Icon(Icons.Default.ReceiptLong, null)
+                                    }
+                                },
+                                label = { Text("Aktivitas", fontWeight = if (curRoute == "tab_activity") FontWeight.SemiBold else FontWeight.Normal) },
+                                colors = navItemColors
+                            )
+                        }
+                        if (canManage) {
+                            NavigationBarItem(
+                                selected = curRoute == "tab_manage",
+                                onClick = { shellNav.navigate("tab_manage") { popUpTo(startTab); launchSingleTop = true } },
+                                icon = { Icon(Icons.Default.Tune, null) },
+                                label = { Text("Kelola", fontWeight = if (curRoute == "tab_manage") FontWeight.SemiBold else FontWeight.Normal) },
+                                colors = navItemColors
+                            )
+                        }
+                    }
                 }
             }
         }

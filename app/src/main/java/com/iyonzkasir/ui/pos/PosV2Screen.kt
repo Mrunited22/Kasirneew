@@ -1,7 +1,7 @@
 package com.iyonzkasir.ui.pos
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -10,8 +10,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -19,10 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +45,12 @@ fun PosV2Screen(
     val subtotal by controller.subtotal.collectAsState()
     val total = controller.calcTotal(subtotal)
 
+    val qtyByProductId = remember(cart) {
+        cart.filter { !it.isBundle && it.product != null }
+            .groupBy { it.product!!.id }
+            .mapValues { (_, list) -> list.sumOf { it.qty } }
+    }
+
     var showScanner by remember { mutableStateOf(false) }
     var showMetaDialog by remember { mutableStateOf(false) }
     var showBundleTab by remember { mutableStateOf(false) }
@@ -57,113 +60,228 @@ fun PosV2Screen(
     val filteredProds = remember(products, controller.searchQuery, controller.categoryFilter) {
         products.filter {
             (controller.categoryFilter == null || it.categoryName == controller.categoryFilter) &&
-            (controller.searchQuery.isBlank() || it.name.contains(controller.searchQuery, true))
+                (controller.searchQuery.isBlank() || it.name.contains(controller.searchQuery, true))
         }
     }
     val filteredBundles = remember(bundles, controller.searchQuery) {
         bundles.filter { controller.searchQuery.isBlank() || it.name.contains(controller.searchQuery, true) }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(AppColors.canvas)) {
         Column(Modifier.fillMaxSize()) {
-            // Search & Scan Bar
-            Row(Modifier.fillMaxWidth().padding(AppSp.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                OutlinedTextField(
-                    value = controller.searchQuery, onValueChange = { controller.searchQuery = it },
-                    placeholder = { Text("Cari menu...") },
-                    leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
-                    singleLine = true, shape = AppRd.pill, modifier = Modifier.weight(1f)
-                )
-                FilledIconButton(
-                    onClick = { showScanner = true },
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = AppColors.brand)
-                ) { Icon(Icons.Default.QrCodeScanner, null, tint = Color.White) }
-            }
-
-            // Visible Barcode Feedback Banner
-            controller.barcodeNotice?.let { msg ->
-                Surface(color = AppColors.brandSoft, modifier = Modifier.fillMaxWidth().padding(horizontal = AppSp.md, vertical = AppSp.xs), shape = AppRd.card) {
-                    Row(Modifier.padding(horizontal = AppSp.md, vertical = AppSp.xs), verticalAlignment = Alignment.CenterVertically) {
-                        Text(msg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { controller.barcodeNotice = null }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, null, Modifier.size(14.dp))
+            // ── Top Bar Putih Bersih ──
+            Surface(color = AppColors.card) {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = AppSp.md, vertical = AppSp.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSp.sm)
+                    ) {
+                        OutlinedTextField(
+                            value = controller.searchQuery,
+                            onValueChange = { controller.searchQuery = it },
+                            placeholder = { Text("Cari menu atau barang...", style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = AppColors.inkMuted) },
+                            trailingIcon = {
+                                if (controller.searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { controller.searchQuery = "" }) {
+                                        Icon(Icons.Default.Close, "Hapus", Modifier.size(18.dp), tint = AppColors.inkMuted)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = AppRd.card,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedContainerColor = AppColors.cardAlt,
+                                focusedContainerColor = AppColors.card,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedBorderColor = AppColors.brand
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            onClick = { showScanner = true },
+                            shape = AppRd.card,
+                            color = AppColors.brand,
+                            modifier = Modifier.size(52.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.QrCodeScanner, "Scan Barcode", tint = Color.White)
+                            }
                         }
                     }
-                }
-            }
 
-            // Visible OrderMetaBar (Tipe Order + Meja / Pelanggan)
-            LazyRow(contentPadding = PaddingValues(horizontal = AppSp.md), horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                item {
-                    AssistChip(
-                        onClick = { showMetaDialog = true },
-                        leadingIcon = { Icon(Icons.Default.TableRestaurant, null, Modifier.size(16.dp)) },
-                        label = { Text(if (controller.tableNumber.isBlank()) "Meja / Nama" else "Meja ${controller.tableNumber}") }
-                    )
-                }
-                items(OrderType.entries) { t ->
-                    FilterChip(selected = controller.orderType == t.id, onClick = { controller.orderType = t.id }, label = { Text(t.label) })
-                }
-            }
-            // Kategori & Toggle Menu / Paket
-            Row(Modifier.fillMaxWidth().padding(horizontal = AppSp.md, vertical = AppSp.xs), verticalAlignment = Alignment.CenterVertically) {
-                if (bundles.isNotEmpty()) {
-                    FilterChip(selected = !showBundleTab, onClick = { showBundleTab = false }, label = { Text("Menu") })
-                    Spacer(Modifier.width(AppSp.xs))
-                    FilterChip(selected = showBundleTab, onClick = { showBundleTab = true }, label = { Text("Paket (${bundles.size})") })
-                    Spacer(Modifier.width(AppSp.sm))
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs), modifier = Modifier.weight(1f)) {
-                    items(categories) { cat ->
-                        FilterChip(
-                            selected = !showBundleTab && cat == controller.categoryFilter,
-                            onClick = { showBundleTab = false; controller.categoryFilter = cat },
-                            label = { Text(cat ?: "Semua") }
-                        )
+                    controller.barcodeNotice?.let { msg ->
+                        Surface(
+                            color = AppColors.brandSoft,
+                            border = BorderStroke(1.dp, AppColors.brand.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSp.md, vertical = AppSp.xs),
+                            shape = RoundedCornerShape(AppRd.sm)
+                        ) {
+                            Row(Modifier.padding(horizontal = AppSp.md, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(msg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = AppColors.ink, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { controller.barcodeNotice = null }, modifier = Modifier.size(22.dp)) {
+                                    Icon(Icons.Default.Close, null, Modifier.size(14.dp))
+                                }
+                            }
+                        }
                     }
+
+                    // ── Baris Tipe Order & Meja ──
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppSp.md, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSp.xs)
+                    ) {
+                        item {
+                            Surface(
+                                onClick = { showMetaDialog = true },
+                                shape = AppRd.pill,
+                                color = if (controller.tableNumber.isNotBlank() || controller.customerName.isNotBlank()) AppColors.brandSoft else AppColors.cardAlt,
+                                border = BorderStroke(1.dp, AppColors.border)
+                            ) {
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.TableRestaurant, null, Modifier.size(15.dp), tint = AppColors.ink)
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        buildString {
+                                            if (controller.tableNumber.isNotBlank()) append("Meja ${controller.tableNumber}")
+                                            if (controller.customerName.isNotBlank()) {
+                                                if (isNotEmpty()) append(" • ")
+                                                append(controller.customerName)
+                                            }
+                                            if (isEmpty()) append("Meja / Nama")
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AppColors.ink
+                                    )
+                                }
+                            }
+                        }
+                        items(OrderType.entries) { t ->
+                            val sel = controller.orderType == t.id
+                            Surface(
+                                onClick = { controller.orderType = t.id },
+                                shape = AppRd.pill,
+                                color = if (sel) AppColors.brandSoft else AppColors.card,
+                                border = BorderStroke(1.dp, if (sel) AppColors.brand.copy(alpha = 0.45f) else AppColors.border)
+                            ) {
+                                Text(
+                                    t.label,
+                                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (sel) AppColors.brandDark else AppColors.inkMuted
+                                )
+                            }
+                        }
+                    }
+
+                    // ── Kategori ──
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = AppSp.md, vertical = AppSp.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (bundles.isNotEmpty()) {
+                            CleanFilterPill(label = "Menu", selected = !showBundleTab, onClick = { showBundleTab = false })
+                            Spacer(Modifier.width(AppSp.xs))
+                            CleanFilterPill(label = "Paket (${bundles.size})", selected = showBundleTab, onClick = { showBundleTab = true })
+                            Spacer(Modifier.width(AppSp.sm))
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs), modifier = Modifier.weight(1f)) {
+                            items(categories) { cat ->
+                                CleanFilterPill(
+                                    label = cat ?: "Semua",
+                                    selected = !showBundleTab && cat == controller.categoryFilter,
+                                    onClick = { showBundleTab = false; controller.categoryFilter = cat }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
                 }
             }
 
-            // Grid Produk atau Paket
+            // ── Grid Produk / Paket ──
             BoxWithConstraints(Modifier.weight(1f)) {
                 val cols = if (maxWidth >= 600.dp) 3 else 2
                 if (!showBundleTab) {
                     if (filteredProds.isEmpty()) {
-                        EmptyPlaceholder(Icons.Default.RestaurantMenu, "Menu masih kosong", "Tambahkan produk di tab Kelola > Menu")
+                        EmptyPlaceholder(Icons.Default.RestaurantMenu, "Menu belum ada", "Tambahkan produk di tab Kelola > Produk & Kategori")
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(cols),
-                            contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, top = AppSp.xs, bottom = 100.dp),
+                            contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, top = AppSp.md, bottom = 104.dp),
                             horizontalArrangement = Arrangement.spacedBy(AppSp.md),
                             verticalArrangement = Arrangement.spacedBy(AppSp.md)
                         ) {
                             items(filteredProds, key = { it.id }) { p ->
                                 val st = stockMap[p.id]
                                 val isAvail = (st?.available ?: p.available) && (!p.trackStock || (st?.stockQty ?: 0) > 0)
-                                Card(
-                                    Modifier.fillMaxWidth().clickable(enabled = isAvail) { controller.addProduct(p, st) },
-                                    shape = AppRd.cardLg, colors = CardDefaults.cardColors(containerColor = AppColors.card)
+                                val inCartQty = qtyByProductId[p.id] ?: 0
+                                CleanCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = AppRd.card,
+                                    borderColor = if (inCartQty > 0) AppColors.brand else AppColors.border,
+                                    borderWidth = if (inCartQty > 0) 1.5.dp else 1.dp,
+                                    onClick = if (isAvail) { { controller.addProduct(p, st) } } else null
                                 ) {
-                                    Column {
-                                        Box(Modifier.fillMaxWidth().height(110.dp)) {
-                                            MenuPhotoBox(p.localPhotoPath, p.remotePhotoUrl, modifier = Modifier.fillMaxSize())
-                                            if (!isAvail) {
-                                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-                                                    Text("Habis", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Box(Modifier.fillMaxWidth().height(108.dp)) {
+                                        MenuPhotoBox(p.localPhotoPath, p.remotePhotoUrl, modifier = Modifier.fillMaxSize())
+                                        if (!isAvail) {
+                                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                                                Text("HABIS", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        } else {
+                                            if (inCartQty > 0) {
+                                                Surface(
+                                                    Modifier.padding(6.dp).align(Alignment.TopStart),
+                                                    color = AppColors.brand,
+                                                    shape = AppRd.pill
+                                                ) {
+                                                    Text(
+                                                        "${inCartQty}x",
+                                                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelSmall.tabular(),
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
-                                            } else if (p.trackStock) {
+                                            }
+                                            if (p.trackStock) {
                                                 val qty = st?.stockQty ?: 0
-                                                Surface(Modifier.padding(6.dp).align(Alignment.TopEnd),
-                                                    color = if (qty <= (st?.minStock ?: 5)) AppColors.danger else AppColors.brand, shape = AppRd.xs.let { androidx.compose.foundation.shape.RoundedCornerShape(it) }) {
-                                                    Text("$qty", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                                Surface(
+                                                    Modifier.padding(6.dp).align(Alignment.TopEnd),
+                                                    color = if (qty <= (st?.minStock ?: 5)) AppColors.danger else Color.Black.copy(alpha = 0.65f),
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        "$qty",
+                                                        Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelSmall.tabular(),
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
                                                 }
                                             }
                                         }
-                                        Column(Modifier.padding(AppSp.md)) {
-                                            Text(p.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(p.sellPrice.toRupiah(), color = AppColors.brand, fontWeight = FontWeight.Bold)
-                                        }
+                                    }
+                                    Column(Modifier.padding(AppSp.md)) {
+                                        Text(
+                                            p.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AppColors.ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            p.sellPrice.toRupiah(),
+                                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                                            color = AppColors.brand,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -172,25 +290,32 @@ fun PosV2Screen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, top = AppSp.xs, bottom = 100.dp),
+                        contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, top = AppSp.md, bottom = 104.dp),
                         horizontalArrangement = Arrangement.spacedBy(AppSp.md),
                         verticalArrangement = Arrangement.spacedBy(AppSp.md)
                     ) {
                         items(filteredBundles, key = { it.id }) { b ->
-                            Card(Modifier.fillMaxWidth().clickable(enabled = b.available) { pickingBundle = b },
-                                shape = AppRd.cardLg, colors = CardDefaults.cardColors(containerColor = AppColors.card)) {
-                                Column {
-                                    Box(Modifier.fillMaxWidth().height(100.dp)) {
-                                        MenuPhotoBox(b.localPhotoPath, b.remotePhotoUrl, "🎁", Modifier.fillMaxSize())
+                            CleanCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = AppRd.card,
+                                onClick = if (b.available) { { pickingBundle = b } } else null
+                            ) {
+                                Box(Modifier.fillMaxWidth().height(104.dp)) {
+                                    MenuPhotoBox(b.localPhotoPath, b.remotePhotoUrl, "🎁", Modifier.fillMaxSize())
+                                    if (!b.available) {
+                                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                                            Text("HABIS", color = Color.White, fontWeight = FontWeight.Bold)
+                                        }
                                     }
-                                    Column(Modifier.padding(AppSp.md)) {
-                                        Text(b.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(b.bundlePrice.toRupiah(), color = AppColors.brand, fontWeight = FontWeight.Bold)
-                                            if (b.originalPrice > b.bundlePrice) {
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(b.originalPrice.toRupiah(), style = MaterialTheme.typography.labelSmall, textDecoration = TextDecoration.LineThrough, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
+                                }
+                                Column(Modifier.padding(AppSp.md)) {
+                                    Text(b.name, fontWeight = FontWeight.SemiBold, color = AppColors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(b.bundlePrice.toRupiah(), style = MaterialTheme.typography.bodyMedium.tabular(), color = AppColors.brand, fontWeight = FontWeight.Bold)
+                                        if (b.originalPrice > b.bundlePrice) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(b.originalPrice.toRupiah(), style = MaterialTheme.typography.labelSmall.tabular(), textDecoration = TextDecoration.LineThrough, color = AppColors.inkMuted)
                                         }
                                     }
                                 }
@@ -201,22 +326,37 @@ fun PosV2Screen(
             }
         }
 
-        // Floating Cart Bar
+        // ── Floating Cart Bar ──
         if (cart.isNotEmpty()) {
             val count = cart.sumOf { it.qty }
             Surface(
                 onClick = onOpenCart,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(AppSp.lg),
-                color = AppColors.brand, shape = AppRd.pill, shadowElevation = 6.dp
+                color = AppColors.brand,
+                shape = AppRd.cardLg,
+                shadowElevation = 4.dp
             ) {
                 Row(Modifier.padding(horizontal = AppSp.lg, vertical = AppSp.md), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.ShoppingCart, null, tint = Color.White)
-                    Spacer(Modifier.width(AppSp.sm))
-                    Column(Modifier.weight(1f)) {
-                        Text("$count Item", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
-                        Text(total.toRupiah(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Surface(color = Color.White.copy(alpha = 0.22f), shape = RoundedCornerShape(AppRd.sm)) {
+                        Text(
+                            "$count item",
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
                     }
-                    Text("Keranjang ›", color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(AppSp.md))
+                    Text(
+                        total.toRupiah(),
+                        style = MaterialTheme.typography.titleMedium.tabular(),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("Keranjang", color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.ArrowForward, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -230,14 +370,15 @@ fun PosV2Screen(
         var tNama by remember { mutableStateOf(controller.customerName) }
         AlertDialog(
             onDismissRequest = { showMetaDialog = false },
-            title = { Text("Meja & Pelanggan") },
+            containerColor = AppColors.card,
+            title = { Text("Meja & Pelanggan", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                     OutlinedTextField(tMeja, { tMeja = it.take(10) }, label = { Text("No. Meja (opsional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(tNama, { tNama = it }, label = { Text("Nama Pelanggan (opsional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
-            confirmButton = { TextButton(onClick = { controller.tableNumber = tMeja.trim(); controller.customerName = tNama.trim(); showMetaDialog = false }) { Text("Simpan") } },
+            confirmButton = { TextButton(onClick = { controller.tableNumber = tMeja.trim(); controller.customerName = tNama.trim(); showMetaDialog = false }) { Text("Simpan", fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { showMetaDialog = false }) { Text("Batal") } }
         )
     }
@@ -247,6 +388,7 @@ fun PosV2Screen(
         }
     }
 }
+
 @Composable
 private fun BundlePickDialog(
     app: AppContainer,
@@ -283,22 +425,26 @@ private fun BundlePickDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${bundle.name} (${(bundle.bundlePrice + extra).toRupiah()})") },
+        containerColor = AppColors.card,
+        title = { Text("${bundle.name} • ${(bundle.bundlePrice + extra).toRupiah()}", fontWeight = FontWeight.Bold) },
         text = {
-            if (!loaded) CircularProgressIndicator()
+            if (!loaded) Box(Modifier.fillMaxWidth().padding(AppSp.xl), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             else Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 groups.forEach { g ->
-                    Text("${g.name} (${if (g.required) "Wajib ${g.minPick}-${g.maxPick}" else "Opsional maks ${g.maxPick}"})", fontWeight = FontWeight.Bold)
+                    Text("${g.name} (${if (g.required) "Wajib ${g.minPick}-${g.maxPick}" else "Opsional maks ${g.maxPick}"})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                     val cur = picks[g.id].orEmpty()
                     optMap[g.id].orEmpty().forEach { o ->
                         val checked = o.id in cur
-                        Row(Modifier.fillMaxWidth().clickable {
-                            val next = if (g.maxPick == 1) setOf(o.id) else if (checked) cur - o.id else if (cur.size < g.maxPick) cur + o.id else cur
-                            picks = picks + (g.id to next)
-                        }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                val next = if (g.maxPick == 1) setOf(o.id) else if (checked) cur - o.id else if (cur.size < g.maxPick) cur + o.id else cur
+                                picks = picks + (g.id to next)
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Checkbox(checked = checked, onCheckedChange = null)
-                            Text(prodMap[o.productId]?.name ?: o.productName, Modifier.weight(1f))
-                            if (o.extraPrice > 0L) Text("+${o.extraPrice.toRupiah()}", color = AppColors.success, style = MaterialTheme.typography.labelSmall)
+                            Text(prodMap[o.productId]?.name ?: o.productName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            if (o.extraPrice > 0L) Text("+${o.extraPrice.toRupiah()}", color = AppColors.success, style = MaterialTheme.typography.labelSmall.tabular(), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -315,7 +461,7 @@ private fun BundlePickDialog(
                     }
                 }
                 onConfirm(res)
-            }) { Text("Tambahkan") }
+            }) { Text("Tambahkan", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )

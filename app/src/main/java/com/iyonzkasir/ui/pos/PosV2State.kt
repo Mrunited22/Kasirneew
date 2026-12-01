@@ -49,7 +49,7 @@ fun MenuPhotoBox(localPath: String?, remoteUrl: String?, fallbackEmoji: String =
             else -> null
         }
     }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+    Box(modifier.background(AppColors.cardAlt), contentAlignment = Alignment.Center) {
         if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Text(fallbackEmoji, style = MaterialTheme.typography.headlineMedium)
     }
@@ -62,6 +62,7 @@ class PosV2Controller(private val app: AppContainer) {
     var customerName by mutableStateOf("")
     var editingOrderId by mutableStateOf<String?>(null)
     var editingReceiptCode by mutableStateOf("")
+    var editingKitchenStatus by mutableStateOf<String?>(null)
     var searchQuery by mutableStateOf("")
     var categoryFilter by mutableStateOf<String?>(null)
     var discountType by mutableStateOf("NONE")
@@ -92,6 +93,7 @@ class PosV2Controller(private val app: AppContainer) {
             }
         }
     }
+
     fun calcDiscount(sub: Long): Long = when (discountType) {
         "NOMINAL" -> discountValue.coerceIn(0L, sub)
         "PERCENT" -> (sub * discountValue.coerceIn(0L, 100L)) / 100L
@@ -198,19 +200,23 @@ class PosV2Controller(private val app: AppContainer) {
 
     fun resetOrder() {
         orderType = OrderType.DINE_IN.id; tableNumber = ""; customerName = ""
-        editingOrderId = null; editingReceiptCode = ""; discountType = "NONE"; discountValue = 0L
+        editingOrderId = null; editingReceiptCode = ""; editingKitchenStatus = null
+        discountType = "NONE"; discountValue = 0L
         clearVoucher(); selectedMember = null; pointsToRedeem = 0; barcodeNotice = null
         _cart.value = emptyMap(); refreshPrefs()
     }
+
     fun loadOpenBill(orderId: String) {
         scope.launch {
             val order = app.orderRepo.getOrder(orderId) ?: return@launch
             val items = app.orderRepo.itemsOf(orderId)
             orderType = order.orderType; tableNumber = order.tableNumber
             customerName = order.customerName; editingOrderId = order.id
-            editingReceiptCode = order.receiptCode; discountType = order.discountType
+            editingReceiptCode = order.receiptCode; editingKitchenStatus = order.kitchenStatus
+            discountType = order.discountType
             discountValue = order.discountValue; voucherCode = order.voucherCode
             voucherAmount = order.voucherAmount; taxPercent = order.taxPercent
+            pointsToRedeem = order.pointsRedeemed
             selectedMember = if (order.memberId.isNotBlank()) app.crmRepo.getMember(order.memberId) else null
 
             val map = linkedMapOf<String, CartItem>()
@@ -285,6 +291,9 @@ class PosV2Controller(private val app: AppContainer) {
 
             val earnedPts = if (!isOpenBill && selectedMember != null) LoyaltyRules.earnedPoints(total) else 0
             val finalPaid = if (isOpenBill) 0L else if (paymentMethod == PaymentMethod.CASH.id) paidAmount else total
+            val kStatus = editingKitchenStatus?.takeIf { it.isNotBlank() && it != KitchenStatus.NONE.id }
+                ?: KitchenStatus.WAITING.id
+
             val order = OrderEntity(
                 id = orderId, receiptCode = editingReceiptCode, businessId = SessionManager.businessId,
                 outletId = outletId, outletName = outletName, timestamp = System.currentTimeMillis(),
@@ -299,7 +308,7 @@ class PosV2Controller(private val app: AppContainer) {
                 paymentMethod = if (isOpenBill) "" else paymentMethod,
                 paidAmount = finalPaid, changeAmount = if (isOpenBill) 0L else (finalPaid - total).coerceAtLeast(0L),
                 status = if (isOpenBill) OrderStatus.OPEN.id else OrderStatus.PAID.id,
-                kitchenStatus = KitchenStatus.WAITING.id, shiftId = shiftId,
+                kitchenStatus = kStatus, shiftId = shiftId,
                 staffId = u?.id ?: "", staffName = u?.name ?: "", pointsEarned = earnedPts
             )
             val saved = app.orderRepo.saveOrderAtomically(order, orderItems)

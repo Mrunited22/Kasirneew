@@ -1,10 +1,12 @@
 package com.iyonzkasir.ui.pos
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -38,8 +40,14 @@ fun PosCheckoutScreen(
     val cart by controller.cart.collectAsState()
     val subtotal by controller.subtotal.collectAsState()
     val disc = controller.calcDiscount(subtotal)
+    val beforePts = (subtotal - disc - controller.voucherAmount).coerceAtLeast(0L)
+    val usablePts = controller.selectedMember?.let { minOf(it.points, LoyaltyRules.rupiahToPoints(beforePts)) } ?: 0
+    LaunchedEffect(usablePts) {
+        if (controller.pointsToRedeem > usablePts) controller.pointsToRedeem = usablePts
+    }
+
     val ptsRp = LoyaltyRules.pointsToRupiah(controller.pointsToRedeem)
-    val afterDisc = (subtotal - disc - controller.voucherAmount - ptsRp).coerceAtLeast(0L)
+    val afterDisc = (beforePts - ptsRp).coerceAtLeast(0L)
     val taxAmt = controller.calcTax(afterDisc)
     val total = afterDisc + taxAmt
 
@@ -64,101 +72,245 @@ fun PosCheckoutScreen(
     val canPay = cart.isNotEmpty() && (paymentMethod != PaymentMethod.CASH.id || paidLong >= total)
 
     Scaffold(
+        containerColor = AppColors.canvas,
         topBar = {
-            TopAppBar(title = { Text("Keranjang & Bayar") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } })
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Ringkasan & Bayar", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
+        },
+        bottomBar = {
+            Surface(color = AppColors.card) {
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = AppSp.lg, vertical = AppSp.md),
+                        horizontalArrangement = Arrangement.spacedBy(AppSp.sm)
+                    ) {
+                        OutlinedButton(
+                            onClick = { controller.submitOrder(activeOutletId, activeOutletName, true, "", 0L) { onSavedOpenBill() } },
+                            enabled = cart.isNotEmpty(),
+                            shape = AppRd.card,
+                            border = BorderStroke(1.dp, AppColors.border),
+                            modifier = Modifier.weight(0.4f).height(52.dp)
+                        ) { Text("Open Bill", color = AppColors.ink, fontWeight = FontWeight.SemiBold) }
+
+                        Button(
+                            onClick = { controller.submitOrder(activeOutletId, activeOutletName, false, paymentMethod, paidLong) { onPaid(it) } },
+                            enabled = canPay,
+                            shape = AppRd.card,
+                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand),
+                            modifier = Modifier.weight(0.6f).height(52.dp)
+                        ) { Text("Bayar • ${total.toRupiah()}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall.tabular()) }
+                    }
+                }
+            }
         }
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(AppSp.md), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-            items(cart, key = { it.key }) { item ->
-                Card(shape = AppRd.card, colors = CardDefaults.cardColors(containerColor = AppColors.card)) {
-                    Column(Modifier.padding(AppSp.md)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(item.name, fontWeight = FontWeight.Bold)
-                                Text(item.unitPrice.toRupiah(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (item.note.isNotBlank()) Text("Catatan: ${item.note}", style = MaterialTheme.typography.labelSmall, color = AppColors.brand)
+        LazyColumn(
+            Modifier.padding(pad).fillMaxSize(),
+            contentPadding = PaddingValues(AppSp.lg),
+            verticalArrangement = Arrangement.spacedBy(AppSp.md)
+        ) {
+            // ── Daftar Item dalam 1 Kartu ──
+            item {
+                CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                    Column(Modifier.padding(AppSp.lg)) {
+                        Text(
+                            "PESANAN (${cart.sumOf { it.qty }} ITEM)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.inkMuted
+                        )
+                        Spacer(Modifier.height(AppSp.sm))
+                        cart.forEachIndexed { idx, item ->
+                            if (idx > 0) HorizontalDivider(Modifier.padding(vertical = AppSp.sm), thickness = 1.dp, color = AppColors.border)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
+                                    Text(
+                                        "${item.unitPrice.toRupiah()} × ${item.qty} = ${item.lineTotal.toRupiah()}",
+                                        style = MaterialTheme.typography.bodySmall.tabular(),
+                                        color = AppColors.inkMuted
+                                    )
+                                    if (item.note.isNotBlank()) {
+                                        Text("Catatan: ${item.note}", style = MaterialTheme.typography.labelSmall, color = AppColors.brand)
+                                    }
+                                }
+                                if (!item.isBundle) {
+                                    IconButton(onClick = { noteFor = item }, modifier = Modifier.size(34.dp)) {
+                                        Icon(Icons.Default.EditNote, "Catatan", tint = AppColors.inkMuted, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Surface(
+                                    shape = AppRd.pill,
+                                    color = AppColors.cardAlt,
+                                    border = BorderStroke(1.dp, AppColors.border)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { controller.decrease(item.key) }, modifier = Modifier.size(32.dp)) {
+                                            Icon(Icons.Default.Remove, null, Modifier.size(16.dp), tint = AppColors.ink)
+                                        }
+                                        Text("${item.qty}", style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
+                                        IconButton(onClick = {
+                                            if (item.isBundle) controller.addBundle(item.bundle!!, item.picks)
+                                            else controller.addProduct(item.product!!, null, item.note)
+                                        }, modifier = Modifier.size(32.dp)) {
+                                            Icon(Icons.Default.Add, null, Modifier.size(16.dp), tint = AppColors.ink)
+                                        }
+                                    }
+                                }
                             }
-                            if (!item.isBundle) IconButton(onClick = { noteFor = item }) { Icon(Icons.Default.EditNote, null) }
-                            IconButton(onClick = { controller.decrease(item.key) }) { Icon(Icons.Default.RemoveCircleOutline, null) }
-                            Text("${item.qty}", fontWeight = FontWeight.Bold)
-                            IconButton(onClick = {
-                                if (item.isBundle) controller.addBundle(item.bundle!!, item.picks)
-                                else controller.addProduct(item.product!!, null, item.note)
-                            }) { Icon(Icons.Default.AddCircleOutline, null) }
                         }
                     }
                 }
             }
+
+            // ── Pelanggan, Poin, Diskon & Ringkasan ──
             item {
-                Card(shape = AppRd.card) {
-                    Column(Modifier.padding(AppSp.md), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                    Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                            OutlinedButton(onClick = { showMemberDlg = true }, modifier = Modifier.weight(1f)) {
-                                Text(controller.selectedMember?.name ?: "Pilih Pelanggan", maxLines = 1)
+                            OutlinedButton(
+                                onClick = { showMemberDlg = true },
+                                shape = AppRd.card,
+                                border = BorderStroke(1.dp, AppColors.border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.PersonOutline, null, Modifier.size(16.dp), tint = AppColors.ink)
+                                Spacer(Modifier.width(6.dp))
+                                Text(controller.selectedMember?.name ?: "Pelanggan", maxLines = 1, color = AppColors.ink)
                             }
                             if (canDiscount) {
-                                OutlinedButton(onClick = { showDiscountDlg = true }, modifier = Modifier.weight(1f)) {
-                                    Text(if (disc > 0L) "Disc -${disc.toRupiah()}" else "+ Diskon")
+                                OutlinedButton(
+                                    onClick = { showDiscountDlg = true },
+                                    shape = AppRd.card,
+                                    border = BorderStroke(1.dp, AppColors.border),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (disc > 0L) "Diskon -${disc.toRupiah()}" else "+ Diskon", color = if (disc > 0L) AppColors.danger else AppColors.ink)
                                 }
                             }
                         }
+
+                        if (usablePts > 0) {
+                            Surface(
+                                color = AppColors.brandSoft,
+                                shape = AppRd.card,
+                                border = BorderStroke(1.dp, AppColors.brand.copy(alpha = 0.25f))
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = AppSp.md, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Tukar $usablePts poin member", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AppColors.ink)
+                                        Text("Potongan ${LoyaltyRules.pointsToRupiah(usablePts).toRupiah()}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.brandDark)
+                                    }
+                                    Switch(
+                                        checked = controller.pointsToRedeem > 0,
+                                        onCheckedChange = { on -> controller.pointsToRedeem = if (on) usablePts else 0 }
+                                    )
+                                }
+                            }
+                        }
+
                         if (canDiscount) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                                OutlinedTextField(voucherInput, { voucherInput = it.uppercase().take(20) }, label = { Text("Kode Voucher") }, singleLine = true, modifier = Modifier.weight(1f))
-                                Button(onClick = { controller.applyVoucher(voucherInput, subtotal) }, colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)) {
-                                    Text("Pakai")
-                                }
+                                OutlinedTextField(
+                                    value = voucherInput,
+                                    onValueChange = { voucherInput = it.uppercase().take(20) },
+                                    placeholder = { Text("Kode voucher") },
+                                    singleLine = true,
+                                    shape = AppRd.card,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = { controller.applyVoucher(voucherInput, subtotal) },
+                                    shape = AppRd.card,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.ink),
+                                    modifier = Modifier.height(52.dp)
+                                ) { Text("Pakai") }
                             }
                             controller.voucherError?.let { Text(it, color = AppColors.danger, style = MaterialTheme.typography.labelSmall) }
                         }
-                        HorizontalDivider()
+
+                        HorizontalDivider(thickness = 1.dp, color = AppColors.border)
                         SummaryRow("Subtotal", subtotal.toRupiah())
                         if (disc > 0L) SummaryRow("Diskon", "-${disc.toRupiah()}", AppColors.danger)
                         if (controller.voucherAmount > 0L) SummaryRow("Voucher (${controller.voucherCode})", "-${controller.voucherAmount.toRupiah()}", AppColors.danger)
+                        if (ptsRp > 0L) SummaryRow("Tukar Poin (${controller.pointsToRedeem} pts)", "-${ptsRp.toRupiah()}", AppColors.danger)
                         if (taxAmt > 0L) SummaryRow("Pajak ${controller.taxPercent}%", taxAmt.toRupiah())
-                        Row {
-                            Text("TOTAL", Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text(total.toRupiah(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, color = AppColors.brand)
+                        HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("TOTAL TAGIHAN", Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = AppColors.ink)
+                            Text(total.toRupiah(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge.tabular(), color = AppColors.brand)
                         }
                     }
                 }
             }
 
+            // ── Metode Pembayaran ──
             item {
-                Text("Metode Pembayaran", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                    items(methods) { m -> FilterChip(selected = paymentMethod == m.id, onClick = { paymentMethod = m.id }, label = { Text(m.label) }) }
-                }
-                if (paymentMethod == PaymentMethod.CASH.id) {
-                    Spacer(Modifier.height(AppSp.xs))
-                    OutlinedTextField(
-                        value = paidText, onValueChange = { paidText = it.filter { c -> c.isDigit() }.take(11) },
-                        label = { Text("Uang Diterima") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs), modifier = Modifier.padding(top = AppSp.xs)) {
-                        val quick = listOf(total, ((total + 4999L) / 5000L) * 5000L, 20_000L, 50_000L, 100_000L).distinct().filter { it >= total }
-                        items(quick) { v -> AssistChip(onClick = { paidText = v.toString() }, label = { Text(v.toRupiah()) }) }
+                CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                    Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                        Text(
+                            "METODE PEMBAYARAN",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.inkMuted
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                            items(methods) { m ->
+                                CleanFilterPill(
+                                    label = m.label,
+                                    selected = paymentMethod == m.id,
+                                    onClick = { paymentMethod = m.id }
+                                )
+                            }
+                        }
+                        if (paymentMethod == PaymentMethod.CASH.id) {
+                            OutlinedTextField(
+                                value = paidText,
+                                onValueChange = { paidText = it.filter { c -> c.isDigit() }.take(11) },
+                                label = { Text("Uang Diterima (Rp)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = AppRd.card,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            val quick = remember(total) {
+                                listOf(total, ((total + 4999L) / 5000L) * 5000L, 20_000L, 50_000L, 100_000L).distinct().filter { it >= total }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                                itemsIndexed(quick) { idx, v ->
+                                    Surface(
+                                        onClick = { paidText = v.toString() },
+                                        shape = AppRd.pill,
+                                        color = if (idx == 0) AppColors.brandSoft else AppColors.cardAlt,
+                                        border = BorderStroke(1.dp, if (idx == 0) AppColors.brand.copy(alpha = 0.4f) else AppColors.border)
+                                    ) {
+                                        Text(
+                                            if (idx == 0) "Pas • ${v.toRupiah()}" else v.toRupiah(),
+                                            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelMedium.tabular(),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (idx == 0) AppColors.brandDark else AppColors.ink
+                                        )
+                                    }
+                                }
+                            }
+                            Row(Modifier.padding(top = AppSp.xs)) {
+                                Text("Kembalian", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = AppColors.inkMuted)
+                                Text(change.toRupiah(), style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.Bold, color = AppColors.success)
+                            }
+                        }
                     }
-                    Row(Modifier.padding(top = AppSp.xs)) {
-                        Text("Kembalian", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Text(change.toRupiah(), fontWeight = FontWeight.Bold, color = AppColors.brand)
-                    }
-                }
-            }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm), modifier = Modifier.padding(top = AppSp.sm)) {
-                    OutlinedButton(
-                        onClick = { controller.submitOrder(activeOutletId, activeOutletName, true, "", 0L) { onSavedOpenBill() } },
-                        enabled = cart.isNotEmpty(), modifier = Modifier.weight(1f).height(52.dp)
-                    ) { Text("Open Bill") }
-                    Button(
-                        onClick = { controller.submitOrder(activeOutletId, activeOutletName, false, paymentMethod, paidLong) { onPaid(it) } },
-                        enabled = canPay, modifier = Modifier.weight(1f).height(52.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)
-                    ) { Text("Konfirmasi Bayar", fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -167,9 +319,11 @@ fun PosCheckoutScreen(
     noteFor?.let { line ->
         var txt by remember { mutableStateOf(line.note) }
         AlertDialog(
-            onDismissRequest = { noteFor = null }, title = { Text("Catatan ${line.name}") },
+            onDismissRequest = { noteFor = null },
+            containerColor = AppColors.card,
+            title = { Text("Catatan • ${line.name}", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(txt, { txt = it }, label = { Text("cth: pedas, tanpa es") }, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(onClick = { controller.updateNote(line.key, txt.trim()); noteFor = null }) { Text("Simpan") } },
+            confirmButton = { TextButton(onClick = { controller.updateNote(line.key, txt.trim()); noteFor = null }) { Text("Simpan", fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { noteFor = null }) { Text("Batal") } }
         )
     }
@@ -177,45 +331,53 @@ fun PosCheckoutScreen(
         var t by remember { mutableStateOf(controller.discountType) }
         var v by remember { mutableStateOf(if (controller.discountValue > 0L) controller.discountValue.toString() else "") }
         AlertDialog(
-            onDismissRequest = { showDiscountDlg = false }, title = { Text("Atur Diskon") },
+            onDismissRequest = { showDiscountDlg = false },
+            containerColor = AppColors.card,
+            title = { Text("Atur Diskon", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
                         listOf("NONE" to "Nol", "NOMINAL" to "Rp", "PERCENT" to "%").forEach { (k, l) ->
-                            FilterChip(selected = t == k, onClick = { t = k }, label = { Text(l) })
+                            CleanFilterPill(label = l, selected = t == k, onClick = { t = k })
                         }
                     }
-                    if (t != "NONE") OutlinedTextField(v, { v = it.filter { c -> c.isDigit() }.take(9) }, label = { Text("Nilai") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    if (t != "NONE") OutlinedTextField(v, { v = it.filter { c -> c.isDigit() }.take(9) }, label = { Text("Nilai") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 }
             },
-            confirmButton = { TextButton(onClick = { controller.discountType = t; controller.discountValue = v.toLongOrNull() ?: 0L; showDiscountDlg = false }) { Text("Pakai") } },
+            confirmButton = { TextButton(onClick = { controller.discountType = t; controller.discountValue = v.toLongOrNull() ?: 0L; showDiscountDlg = false }) { Text("Pakai", fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { showDiscountDlg = false }) { Text("Batal") } }
         )
     }
     if (showMemberDlg) {
-        MemberPickDialog(members, onDismiss = { showMemberDlg = false }) { m -> controller.selectedMember = m; showMemberDlg = false }
+        MemberPickDialog(members, onDismiss = { showMemberDlg = false }) { m ->
+            controller.selectedMember = m
+            controller.pointsToRedeem = 0
+            showMemberDlg = false
+        }
     }
 }
 
 @Composable
-private fun SummaryRow(label: String, valStr: String, color: Color = Color.Unspecified) {
+private fun SummaryRow(label: String, valStr: String, color: Color = AppColors.ink) {
     Row {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        Text(valStr, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = color)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
+        Text(valStr, style = MaterialTheme.typography.bodySmall.tabular(), fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
 @Composable
 private fun MemberPickDialog(members: List<MemberEntity>, onDismiss: () -> Unit, onPick: (MemberEntity?) -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss, title = { Text("Pilih Pelanggan / Member") },
+        onDismissRequest = onDismiss,
+        containerColor = AppColors.card,
+        title = { Text("Pilih Pelanggan", fontWeight = FontWeight.Bold) },
         text = {
             LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                item { TextButton(onClick = { onPick(null) }) { Text("Tanpa Member / Umum") } }
+                item { TextButton(onClick = { onPick(null) }) { Text("Tanpa Member / Umum", color = AppColors.brand, fontWeight = FontWeight.SemiBold) } }
                 items(members, key = { it.id }) { m ->
                     ListItem(
-                        headlineContent = { Text(m.name) },
-                        supportingContent = { Text("${m.phone} • Poin: ${m.points} • Kasbon: ${m.debt.toRupiah()}") },
+                        headlineContent = { Text(m.name, fontWeight = FontWeight.SemiBold) },
+                        supportingContent = { Text("${m.phone.ifBlank { "-" }} • ${m.points} pts • Kasbon: ${m.debt.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular()) },
                         modifier = Modifier.clickable { onPick(m) }
                     )
                 }
