@@ -98,7 +98,7 @@ enum class AccessPreset(
 enum class OrderType(val id: String, val label: String) {
     DINE_IN("DINE_IN", "Makan Sini"),
     TAKE_AWAY("TAKE_AWAY", "Bungkus"),
-    DELIVERY("DELIVERY", "Antar / Delivery");
+    DELIVERY("DELIVERY", "Delivery");
 
     companion object {
         fun fromId(id: String) = entries.firstOrNull { it.id == id } ?: DINE_IN

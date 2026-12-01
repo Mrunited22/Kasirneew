@@ -1,11 +1,16 @@
 package com.iyonzkasir.ui.activity
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.iyonzkasir.core.*
 import com.iyonzkasir.di.AppContainer
 
@@ -35,11 +40,23 @@ fun ActivityHubV2Screen(
         mutableStateOf(if (initialSection != null && initialSection in tabs) initialSection else tabs.firstOrNull())
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(AppColors.canvas)) {
         if (tabs.size > 1 && selected != null) {
-            ScrollableTabRow(selectedTabIndex = tabs.indexOf(selected).coerceAtLeast(0), containerColor = AppColors.card) {
-                tabs.forEach { sec ->
-                    Tab(selected = selected == sec, onClick = { selected = sec }, text = { Text(sec.label) })
+            Surface(color = AppColors.card) {
+                Column {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = AppSp.md, vertical = AppSp.sm),
+                        horizontalArrangement = Arrangement.spacedBy(AppSp.xs)
+                    ) {
+                        items(tabs) { sec ->
+                            CleanFilterPill(
+                                label = sec.label,
+                                selected = selected == sec,
+                                onClick = { selected = sec }
+                            )
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
                 }
             }
         }

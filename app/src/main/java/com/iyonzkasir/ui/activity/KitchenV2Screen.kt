@@ -4,13 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.SoupKitchen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iyonzkasir.core.*
@@ -40,7 +40,7 @@ fun KitchenV2Screen(app: AppContainer) {
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        Modifier.fillMaxSize().background(AppColors.canvas),
         contentPadding = PaddingValues(AppSp.md),
         verticalArrangement = Arrangement.spacedBy(AppSp.md)
     ) {
@@ -72,11 +72,17 @@ private fun KitchenOrderCard(
         else -> AppColors.info
     }
 
-    Card(Modifier.fillMaxWidth(), shape = AppRd.cardLg, colors = CardDefaults.cardColors(containerColor = AppColors.card)) {
+    CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
         Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = badgeColor, shape = AppRd.xs.let { androidx.compose.foundation.shape.RoundedCornerShape(it) }) {
-                    Text(status.label.uppercase(), Modifier.padding(horizontal = 8.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Surface(color = badgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(AppRd.xs)) {
+                    Text(
+                        status.label.uppercase(),
+                        Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = badgeColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Spacer(Modifier.width(AppSp.sm))
                 Text(
@@ -84,23 +90,29 @@ private fun KitchenOrderCard(
                         if (order.queueNumber > 0) append("#${order.queueNumber} ")
                         if (order.tableNumber.isNotBlank()) append("• Meja ${order.tableNumber} ")
                         append("• ${OrderType.fromId(order.orderType).label}")
-                    },
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                    }.trim(' ', '•'),
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.ink,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(order.timestamp.formatTime(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(order.timestamp.formatTime(), style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.inkMuted)
             }
             if (order.customerName.isNotBlank() || order.outletName.isNotBlank()) {
-                Text("${order.outletName} • ${order.customerName}".trim(' ', '•'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "${order.outletName} • ${order.customerName}".trim(' ', '•'),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.inkMuted
+                )
             }
-            HorizontalDivider()
+            HorizontalDivider(thickness = 1.dp, color = AppColors.border)
             items.forEach { it ->
                 if (it.isBundleComponent) {
-                    Text("   ↳ ${it.name} x${it.qty}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("   ↳ ${it.name} x${it.qty}", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
                 } else {
                     Row {
-                        Text("${it.qty}x", Modifier.width(34.dp), fontWeight = FontWeight.Bold, color = AppColors.brand)
+                        Text("${it.qty}x", Modifier.width(34.dp), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = AppColors.brand)
                         Column(Modifier.weight(1f)) {
-                            Text(it.name, fontWeight = FontWeight.SemiBold)
+                            Text(it.name, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
                             if (it.note.isNotBlank()) Text("Catatan: ${it.note}", style = MaterialTheme.typography.bodySmall, color = AppColors.danger)
                         }
                     }
@@ -116,7 +128,8 @@ private fun KitchenOrderCard(
             }
             Button(
                 onClick = { onAdvance(next) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = AppRd.card,
                 colors = ButtonDefaults.buttonColors(containerColor = badgeColor)
             ) { Text(btnText, fontWeight = FontWeight.Bold) }
         }

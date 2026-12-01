@@ -1,5 +1,6 @@
 package com.iyonzkasir.ui.manage
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,27 +36,52 @@ fun ShiftV2Screen(app: AppContainer, onBack: () -> Unit) {
     var showClose by remember { mutableStateOf(false) }
     var lastClosed by remember { mutableStateOf<ShiftEntity?>(null) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Shift Kasir ($outletName)") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }) }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().padding(AppSp.md), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
-            Card(colors = CardDefaults.cardColors(containerColor = AppColors.brandSoft), modifier = Modifier.fillMaxWidth()) {
+    Scaffold(
+        containerColor = AppColors.canvas,
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Shift Kasir ($outletName)", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
+        }
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().background(AppColors.canvas).padding(AppSp.md), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
+            CleanCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppRd.cardLg,
+                containerColor = if (activeShift != null) AppColors.brandSoft else AppColors.card,
+                borderColor = if (activeShift != null) AppColors.brand.copy(alpha = 0.35f) else AppColors.border
+            ) {
                 Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                     if (activeShift == null) {
-                        Text("Shift Belum Dibuka", fontWeight = FontWeight.Bold)
-                        Button(onClick = { showOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand), modifier = Modifier.fillMaxWidth()) { Text("Buka Shift") }
+                        Text("Shift Belum Dibuka", fontWeight = FontWeight.Bold, color = AppColors.ink)
+                        Text("Buka shift untuk mencatat modal awal uang laci", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
+                        Button(onClick = { showOpen = true }, shape = AppRd.card, colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            Text("Buka Shift", fontWeight = FontWeight.Bold)
+                        }
                     } else {
-                        Text("Shift Aktif — ${activeShift!!.staffName}", fontWeight = FontWeight.Bold)
-                        Text("Modal Awal: ${activeShift!!.openingCash.toRupiah()} • ${activeShift!!.openedAt.formatDateTime()}", style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { showClose = true }, colors = ButtonDefaults.buttonColors(containerColor = AppColors.danger), modifier = Modifier.fillMaxWidth()) { Text("Tutup Shift & Hitung Kas") }
+                        Text("Shift Aktif — ${activeShift!!.staffName}", fontWeight = FontWeight.Bold, color = AppColors.ink)
+                        Text("Modal Awal: ${activeShift!!.openingCash.toRupiah()} • ${activeShift!!.openedAt.formatDateTime()}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.inkMuted)
+                        Button(onClick = { showClose = true }, shape = AppRd.card, colors = ButtonDefaults.buttonColors(containerColor = AppColors.danger), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            Text("Tutup Shift & Hitung Kas", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
-            Text("Riwayat Shift", fontWeight = FontWeight.Bold)
+            Text("RIWAYAT SHIFT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 items(history, key = { it.id }) { s ->
-                    Card(Modifier.fillMaxWidth(), shape = AppRd.card) {
-                        Column(Modifier.padding(AppSp.md)) {
-                            Row { Text("${s.staffName} • ${s.status}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(s.totalSales.toRupiah(), color = AppColors.brand, fontWeight = FontWeight.Bold) }
-                            Text("Tunai: ${s.cashSales.toRupiah()} • Non-Tunai: ${s.nonCashSales.toRupiah()} • Kasbon: ${s.kasbonSales.toRupiah()}", style = MaterialTheme.typography.labelSmall)
+                    CleanCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(AppSp.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row {
+                                Text("${s.staffName} • ${s.status}", fontWeight = FontWeight.Bold, color = AppColors.ink, modifier = Modifier.weight(1f))
+                                Text(s.totalSales.toRupiah(), style = MaterialTheme.typography.bodyMedium.tabular(), color = AppColors.brand, fontWeight = FontWeight.Bold)
+                            }
+                            Text("Tunai: ${s.cashSales.toRupiah()} • Non-Tunai: ${s.nonCashSales.toRupiah()} • Kasbon: ${s.kasbonSales.toRupiah()}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.inkMuted)
                         }
                     }
                 }
@@ -65,19 +91,26 @@ fun ShiftV2Screen(app: AppContainer, onBack: () -> Unit) {
 
     if (showOpen) {
         var modalTxt by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { showOpen = false }, title = { Text("Modal Awal Laci") },
-            text = { OutlinedTextField(modalTxt, { modalTxt = it.filter { c -> c.isDigit() }.take(10) }, label = { Text("Jumlah Uang Tunai (Rp)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)) },
-            confirmButton = { TextButton(onClick = { scope.launch { app.shiftRepo.openShift(SessionManager.businessId, outletId, outletName, modalTxt.toLongOrNull() ?: 0L); app.triggerSyncInBackground(); showOpen = false } }) { Text("Buka") } },
-            dismissButton = { TextButton(onClick = { showOpen = false }) { Text("Batal") } })
+        AlertDialog(
+            onDismissRequest = { showOpen = false },
+            containerColor = AppColors.card,
+            title = { Text("Modal Awal Laci", fontWeight = FontWeight.Bold) },
+            text = { OutlinedTextField(modalTxt, { modalTxt = it.filter { c -> c.isDigit() }.take(10) }, label = { Text("Jumlah Uang Tunai (Rp)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = { scope.launch { app.shiftRepo.openShift(SessionManager.businessId, outletId, outletName, modalTxt.toLongOrNull() ?: 0L); app.triggerSyncInBackground(); showOpen = false } }) { Text("Buka", fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { showOpen = false }) { Text("Batal") } }
+        )
     }
     if (showClose && activeShift != null) {
         var cashTxt by remember { mutableStateOf("") }
         var note by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { showClose = false }, title = { Text("Tutup Shift") },
+        AlertDialog(
+            onDismissRequest = { showClose = false },
+            containerColor = AppColors.card,
+            title = { Text("Tutup Shift", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                    OutlinedTextField(cashTxt, { cashTxt = it.filter { c -> c.isDigit() }.take(10) }, label = { Text("Uang Fisik di Laci (Rp)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(note, { note = it }, label = { Text("Catatan (opsional)") })
+                    OutlinedTextField(cashTxt, { cashTxt = it.filter { c -> c.isDigit() }.take(10) }, label = { Text("Uang Fisik di Laci (Rp)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(note, { note = it }, label = { Text("Catatan (opsional)") }, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -86,17 +119,21 @@ fun ShiftV2Screen(app: AppContainer, onBack: () -> Unit) {
                         lastClosed = app.shiftRepo.closeShift(activeShift!!.id, cashTxt.toLongOrNull() ?: 0L, note.trim())
                         app.triggerSyncInBackground(); showClose = false
                     }
-                }) { Text("Tutup", color = AppColors.danger) }
+                }) { Text("Tutup", color = AppColors.danger, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { showClose = false }) { Text("Batal") } })
+            dismissButton = { TextButton(onClick = { showClose = false }) { Text("Batal") } }
+        )
     }
     lastClosed?.let { s ->
-        AlertDialog(onDismissRequest = { lastClosed = null }, title = { Text("Rekap Shift") },
+        AlertDialog(
+            onDismissRequest = { lastClosed = null },
+            containerColor = AppColors.card,
+            title = { Text("Rekap Shift", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Transaksi: ${s.txCount}x • Omzet: ${s.totalSales.toRupiah()}")
-                    Text("Tunai: ${s.cashSales.toRupiah()} | Non-Tunai: ${s.nonCashSales.toRupiah()} | Kasbon: ${s.kasbonSales.toRupiah()}")
-                    Text("Selisih Kas: ${s.cashDiff.toRupiah()}", fontWeight = FontWeight.Bold, color = if (s.cashDiff == 0L) AppColors.success else AppColors.danger)
+                    Text("Transaksi: ${s.txCount}x • Omzet: ${s.totalSales.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular())
+                    Text("Tunai: ${s.cashSales.toRupiah()} | Non-Tunai: ${s.nonCashSales.toRupiah()} | Kasbon: ${s.kasbonSales.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular())
+                    Text("Selisih Kas: ${s.cashDiff.toRupiah()}", style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = if (s.cashDiff == 0L) AppColors.success else AppColors.danger)
                 }
             },
             confirmButton = {
@@ -106,8 +143,9 @@ fun ShiftV2Screen(app: AppContainer, onBack: () -> Unit) {
                         if (!ThermalPrinter.isConnected() && mac.isNotBlank()) ThermalPrinter.connect(ctx, mac)
                         if (ThermalPrinter.isConnected()) ThermalPrinter.send(ReceiptFormatter.buildShiftEscPos(app.prefRepo, s))
                     }
-                }) { Text("Cetak Struk") }
+                }) { Text("Cetak Struk", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { lastClosed = null }) { Text("Tutup") } })
+            dismissButton = { TextButton(onClick = { lastClosed = null }) { Text("Tutup") } }
+        )
     }
 }

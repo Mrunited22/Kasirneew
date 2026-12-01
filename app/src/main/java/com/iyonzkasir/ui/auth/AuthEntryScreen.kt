@@ -1,5 +1,7 @@
 package com.iyonzkasir.ui.auth
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,9 +14,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -27,6 +29,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.iyonzkasir.R
 import com.iyonzkasir.core.*
 import com.iyonzkasir.di.AppContainer
 import kotlinx.coroutines.launch
@@ -50,17 +53,25 @@ fun AuthEntryScreen(
     var infoMsg by remember { mutableStateOf<String?>(null) }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        Modifier.fillMaxSize().background(AppColors.canvas)
             .verticalScroll(rememberScrollState()).padding(AppSp.xl),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(AppSp.xxl))
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(AppColors.brand), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Storefront, null, Modifier.size(40.dp), tint = Color.White)
+        Spacer(Modifier.height(AppSp.xl))
+        Surface(
+            modifier = Modifier.size(76.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = AppColors.brand
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_fg),
+                contentDescription = "iyonzkasir",
+                modifier = Modifier.fillMaxSize()
+            )
         }
         Spacer(Modifier.height(AppSp.md))
-        Text("iyonzkasir", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-        Text("Kasir simpel untuk warung, gerobak & multi-cabang", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("iyonzkasir", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = AppColors.ink)
+        Text("Kasir bersih untuk warung, kafe & multi-cabang", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
         Spacer(Modifier.height(AppSp.lg))
 
         OutlinedButton(
@@ -124,45 +135,46 @@ fun AuthEntryScreen(
                 }
             },
             enabled = !busy,
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = AppColors.card, contentColor = AppColors.ink),
+            border = BorderStroke(1.dp, AppColors.border),
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = AppRd.card
         ) {
             Icon(Icons.Default.AccountCircle, null, tint = AppColors.brand)
             Spacer(Modifier.width(AppSp.sm))
-            Text("Lanjutkan dengan Google", fontWeight = FontWeight.Bold)
+            Text("Lanjutkan dengan Google", fontWeight = FontWeight.SemiBold)
         }
 
         Spacer(Modifier.height(AppSp.md))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            HorizontalDivider(Modifier.weight(1f))
-            Text("  atau pakai email  ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider(Modifier.weight(1f))
+            HorizontalDivider(Modifier.weight(1f), color = AppColors.border)
+            Text("  atau pakai email  ", style = MaterialTheme.typography.labelSmall, color = AppColors.inkMuted)
+            HorizontalDivider(Modifier.weight(1f), color = AppColors.border)
         }
         Spacer(Modifier.height(AppSp.md))
 
-        TabRow(selectedTabIndex = if (isRegisterMode) 1 else 0, containerColor = AppColors.card) {
-            Tab(selected = !isRegisterMode, onClick = { isRegisterMode = false; errorMsg = null; infoMsg = null },
-                text = { Text("Masuk Usaha", fontWeight = FontWeight.SemiBold) })
-            Tab(selected = isRegisterMode, onClick = { isRegisterMode = true; errorMsg = null; infoMsg = null },
-                text = { Text("Daftar Baru", fontWeight = FontWeight.SemiBold) })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+            CleanFilterPill(label = "Masuk Usaha", selected = !isRegisterMode, onClick = { isRegisterMode = false; errorMsg = null; infoMsg = null }, modifier = Modifier.weight(1f))
+            CleanFilterPill(label = "Daftar Baru", selected = isRegisterMode, onClick = { isRegisterMode = true; errorMsg = null; infoMsg = null }, modifier = Modifier.weight(1f))
         }
-        Spacer(Modifier.height(AppSp.lg))
-        Card(shape = AppRd.cardLg, colors = CardDefaults.cardColors(containerColor = AppColors.card)) {
+        Spacer(Modifier.height(AppSp.md))
+
+        CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
             Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
                 if (isRegisterMode) {
                     OutlinedTextField(ownerName, { ownerName = it; errorMsg = null }, label = { Text("Nama Pemilik *") },
-                        placeholder = { Text("cth: Budi Santoso") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        placeholder = { Text("cth: Budi Santoso") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(businessName, { businessName = it; errorMsg = null }, label = { Text("Nama Usaha / Toko *") },
-                        placeholder = { Text("cth: Kopi Gerobak Mantap") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        placeholder = { Text("cth: Warung Berkah") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 }
                 OutlinedTextField(email, { email = it; errorMsg = null }, label = { Text("Email Pemilik *") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = password, onValueChange = { password = it; errorMsg = null },
                     label = { Text("Password (min 6 karakter) *") },
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = { IconButton(onClick = { showPass = !showPass }) { Icon(if (showPass) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth()
                 )
                 errorMsg?.let { Text(it, color = AppColors.danger, style = MaterialTheme.typography.bodySmall) }
                 infoMsg?.let { Text(it, color = AppColors.success, style = MaterialTheme.typography.bodySmall) }
@@ -207,15 +219,15 @@ fun AuthEntryScreen(
                                 .onSuccess { infoMsg = "Link reset password sudah dikirim ke $email" }
                                 .onFailure { errorMsg = it.message }
                         }
-                    }, modifier = Modifier.align(Alignment.End)) { Text("Lupa password?", style = MaterialTheme.typography.bodySmall) }
+                    }, modifier = Modifier.align(Alignment.End)) { Text("Lupa password?", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted) }
                 }
             }
         }
-        Spacer(Modifier.height(AppSp.lg))
+        Spacer(Modifier.height(AppSp.md))
         TextButton(onClick = onOpenRestore) {
-            Icon(Icons.Default.SettingsBackupRestore, null, Modifier.size(18.dp))
+            Icon(Icons.Default.SettingsBackupRestore, null, Modifier.size(18.dp), tint = AppColors.inkMuted)
             Spacer(Modifier.width(AppSp.xs))
-            Text("Pulihkan dari File Backup (.iyonz)")
+            Text("Pulihkan dari File Backup (.iyonz)", color = AppColors.inkMuted)
         }
     }
 }

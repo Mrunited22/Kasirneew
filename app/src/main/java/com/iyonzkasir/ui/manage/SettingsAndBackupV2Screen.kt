@@ -9,10 +9,13 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,7 +34,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.iyonzkasir.core.*
-import com.iyonzkasir.data.repo.PrefRepository
 import com.iyonzkasir.di.AppContainer
 import com.iyonzkasir.hardware.ReceiptFormatter
 import com.iyonzkasir.hardware.ThermalPrinter
@@ -62,73 +64,129 @@ fun PrinterAndReceiptV2Screen(app: AppContainer, onBack: () -> Unit) {
         if (res.values.all { it }) showPick = true else msg = "Izin Bluetooth ditolak"
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Printer, Struk & Pajak") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }) }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
-            Card(colors = CardDefaults.cardColors(containerColor = if (connected) AppColors.brandSoft else AppColors.cardAlt)) {
+    Scaffold(
+        containerColor = AppColors.canvas,
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Printer, Struk & Pajak", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
+        }
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).fillMaxSize().background(AppColors.canvas).verticalScroll(rememberScrollState()).padding(AppSp.lg),
+            verticalArrangement = Arrangement.spacedBy(AppSp.md)
+        ) {
+            CleanCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppRd.cardLg,
+                containerColor = if (connected) AppColors.brandSoft else AppColors.card,
+                borderColor = if (connected) AppColors.brand.copy(alpha = 0.35f) else AppColors.border
+            ) {
                 Row(Modifier.padding(AppSp.lg), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (connected) Icons.Default.BluetoothConnected else Icons.Default.BluetoothDisabled, null, tint = AppColors.brand)
+                    Icon(if (connected) Icons.Default.BluetoothConnected else Icons.Default.BluetoothDisabled, null, tint = if (connected) AppColors.brand else AppColors.inkMuted)
                     Spacer(Modifier.width(AppSp.md))
                     Column(Modifier.weight(1f)) {
-                        Text(if (connected) "Terhubung: $name" else name.ifBlank { "Belum ada printer" }, fontWeight = FontWeight.Bold)
-                        Text(mac.ifBlank { "Pilih perangkat Bluetooth" }, style = MaterialTheme.typography.bodySmall)
+                        Text(if (connected) "Terhubung: $name" else name.ifBlank { "Belum ada printer" }, fontWeight = FontWeight.Bold, color = AppColors.ink)
+                        Text(mac.ifBlank { "Pilih perangkat Bluetooth" }, style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                Button(onClick = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                        permLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
-                    } else showPick = true
-                }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)) { Text("Pilih Printer") }
-                if (mac.isNotBlank()) OutlinedButton(onClick = {
-                    scope.launch {
-                        if (connected) { ThermalPrinter.disconnect(); connected = false }
-                        else { connected = ThermalPrinter.connect(ctx, mac); msg = if (connected) "Terhubung" else ThermalPrinter.lastError }
+                Button(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                            permLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
+                        } else showPick = true
+                    },
+                    shape = AppRd.card,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)
+                ) { Text("Pilih Printer", fontWeight = FontWeight.Bold) }
+                if (mac.isNotBlank()) OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            if (connected) { ThermalPrinter.disconnect(); connected = false }
+                            else { connected = ThermalPrinter.connect(ctx, mac); msg = if (connected) "Terhubung" else ThermalPrinter.lastError }
+                        }
+                    },
+                    shape = AppRd.card,
+                    border = BorderStroke(1.dp, AppColors.border),
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (connected) "Putus" else "Sambung", color = AppColors.ink) }
+            }
+
+            CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
+                    Text("UKURAN KERTAS & TEST", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(AppSp.xs), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(58, 80).forEach { w -> CleanFilterPill("Kertas ${w}mm", paper == w, { paper = w; scope.launch { app.prefRepo.setPaperWidth(w) } }) }
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(
+                            enabled = connected,
+                            shape = AppRd.card,
+                            border = BorderStroke(1.dp, AppColors.border),
+                            onClick = {
+                                scope.launch {
+                                    val outlet = app.teamRepo.getActiveOutletsSync().firstOrNull()
+                                    val ok = ThermalPrinter.send(ReceiptFormatter.buildTestPrintEscPos(app.prefRepo, outlet))
+                                    msg = if (ok) "Test print terkirim" else ThermalPrinter.lastError
+                                }
+                            }
+                        ) { Text("Test Print") }
                     }
-                }, modifier = Modifier.weight(1f)) { Text(if (connected) "Putus" else "Sambung") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                listOf(58, 80).forEach { w -> FilterChip(selected = paper == w, onClick = { paper = w; scope.launch { app.prefRepo.setPaperWidth(w) } }, label = { Text("Kertas ${w}mm") }) }
-                OutlinedButton(enabled = connected, onClick = {
-                    scope.launch {
-                        val outlet = app.teamRepo.getActiveOutletsSync().firstOrNull()
-                        val ok = ThermalPrinter.send(ReceiptFormatter.buildTestPrintEscPos(app.prefRepo, outlet))
-                        msg = if (ok) "Test print terkirim" else ThermalPrinter.lastError
+                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Cetak Otomatis Setelah Bayar", Modifier.weight(1f), color = AppColors.ink)
+                        Switch(checked = autoPrint, onCheckedChange = { autoPrint = it; scope.launch { app.prefRepo.setAutoPrint(it) } })
                     }
-                }) { Text("Test Print") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Nomor Antrian Otomatis", Modifier.weight(1f), color = AppColors.ink)
+                        Switch(checked = queueOn, onCheckedChange = { queueOn = it; scope.launch { app.prefRepo.setQueueEnabled(it) } })
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+                    Text("PAJAK / PPN DEFAULT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                        items(listOf(0, 5, 10, 11, 12)) { p ->
+                            CleanFilterPill(if (p == 0) "Off" else "$p%", tax == p, { tax = p; scope.launch { app.prefRepo.setDefaultTaxPercent(p) } })
+                        }
+                    }
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Cetak Otomatis Setelah Bayar", Modifier.weight(1f)); Switch(checked = autoPrint, onCheckedChange = { autoPrint = it; scope.launch { app.prefRepo.setAutoPrint(it) } })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Nomor Antrian Otomatis", Modifier.weight(1f)); Switch(checked = queueOn, onCheckedChange = { queueOn = it; scope.launch { app.prefRepo.setQueueEnabled(it) } })
-            }
-            Text("Pajak / PPN Default:", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                listOf(0, 5, 10, 11, 12).forEach { p -> FilterChip(selected = tax == p, onClick = { tax = p; scope.launch { app.prefRepo.setDefaultTaxPercent(p) } }, label = { Text(if (p == 0) "Off" else "$p%") }) }
-            }
-            msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.brand) }
+            msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.brand, fontWeight = FontWeight.SemiBold) }
         }
     }
 
     if (showPick) {
         val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         val devs: List<BluetoothDevice> = runCatching { adapter?.bondedDevices?.toList().orEmpty() }.getOrDefault(emptyList())
-        AlertDialog(onDismissRequest = { showPick = false }, title = { Text("Pilih Printer Ter-pair") },
+        AlertDialog(
+            onDismissRequest = { showPick = false },
+            containerColor = AppColors.card,
+            title = { Text("Pilih Printer Ter-pair", fontWeight = FontWeight.Bold) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 300.dp)) {
                     items(devs, key = { it.address }) { d ->
-                        ListItem(headlineContent = { Text(d.name ?: "Printer") }, supportingContent = { Text(d.address) },
+                        ListItem(
+                            headlineContent = { Text(d.name ?: "Printer") },
+                            supportingContent = { Text(d.address) },
                             modifier = Modifier.clickable {
                                 mac = d.address; name = d.name ?: "Printer"; showPick = false
                                 scope.launch { app.prefRepo.setPrinterMac(mac); app.prefRepo.setPrinterName(name); connected = ThermalPrinter.connect(ctx, mac) }
-                            })
+                            }
+                        )
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showPick = false }) { Text("Tutup") } })
+            confirmButton = { TextButton(onClick = { showPick = false }) { Text("Tutup") } }
+        )
     }
 }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemeAndBackupV2Screen(app: AppContainer, onBack: () -> Unit) {
@@ -148,43 +206,84 @@ fun ThemeAndBackupV2Screen(app: AppContainer, onBack: () -> Unit) {
         if (uri != null) { pendingUri = uri; pendingMode = "restore"; pwd = "" }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Tema & Backup Data") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }) }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
-            Text("Mode Tampilan", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                DisplayThemeMode.entries.forEach { m ->
-                    FilterChip(selected = mode == m, onClick = {
-                        mode = m; AppThemeState.updateMode(m); scope.launch { app.prefRepo.setThemeMode(m) }
-                    }, label = { Text(m.label) })
+    Scaffold(
+        containerColor = AppColors.canvas,
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Tema & Backup Data", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
+        }
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).fillMaxSize().background(AppColors.canvas).verticalScroll(rememberScrollState()).padding(AppSp.lg),
+            verticalArrangement = Arrangement.spacedBy(AppSp.md)
+        ) {
+            CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
+                    Text("MODE TAMPILAN", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                        items(DisplayThemeMode.entries) { m ->
+                            CleanFilterPill(m.label, mode == m, {
+                                mode = m; AppThemeState.updateMode(m); scope.launch { app.prefRepo.setThemeMode(m) }
+                            })
+                        }
+                    }
+                    Text("WARNA AKSEN BRAND", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                        BrandPreset.entries.take(4).forEach { p ->
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape).background(Color(p.primaryHex))
+                                    .border(if (preset == p) 2.5.dp else 0.dp, AppColors.ink, CircleShape)
+                                    .clickable { preset = p; AppThemeState.updatePreset(p); scope.launch { app.prefRepo.setBrandPreset(p) } },
+                                contentAlignment = Alignment.Center
+                            ) { if (preset == p) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                        BrandPreset.entries.drop(4).forEach { p ->
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape).background(Color(p.primaryHex))
+                                    .border(if (preset == p) 2.5.dp else 0.dp, AppColors.ink, CircleShape)
+                                    .clickable { preset = p; AppThemeState.updatePreset(p); scope.launch { app.prefRepo.setBrandPreset(p) } },
+                                contentAlignment = Alignment.Center
+                            ) { if (preset == p) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
                 }
             }
-            Text("Warna Brand", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                BrandPreset.entries.take(4).forEach { p ->
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color(p.primaryHex)).clickable {
-                        preset = p; AppThemeState.updatePreset(p); scope.launch { app.prefRepo.setBrandPreset(p) }
-                    }, contentAlignment = Alignment.Center) { if (preset == p) Icon(Icons.Default.Check, null, tint = Color.White) }
+
+            CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                    Text("BACKUP & PULIHKAN (.IYONZ)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    Button(
+                        onClick = { saveLauncher.launch(V2BackupHelper.defaultFileName()) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = AppRd.card,
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)
+                    ) { Text("Backup ke File (.iyonz)", fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { openLauncher.launch(arrayOf("*/*")) },
+                        shape = AppRd.card,
+                        border = BorderStroke(1.dp, AppColors.border),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("Pulihkan (Restore) dari File", color = AppColors.ink) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                BrandPreset.entries.drop(4).forEach { p ->
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color(p.primaryHex)).clickable {
-                        preset = p; AppThemeState.updatePreset(p); scope.launch { app.prefRepo.setBrandPreset(p) }
-                    }, contentAlignment = Alignment.Center) { if (preset == p) Icon(Icons.Default.Check, null, tint = Color.White) }
-                }
-            }
-            HorizontalDivider()
-            Text("Backup & Pulihkan File (.iyonz)", fontWeight = FontWeight.Bold)
-            Button(onClick = { saveLauncher.launch(V2BackupHelper.defaultFileName()) }, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)) { Text("Backup ke File (.iyonz)") }
-            OutlinedButton(onClick = { openLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Pulihkan (Restore) dari File") }
-            msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.brand) }
+            msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.brand, fontWeight = FontWeight.SemiBold) }
         }
     }
 
     if (pendingUri != null) {
-        AlertDialog(onDismissRequest = { pendingUri = null }, title = { Text(if (pendingMode == "backup") "Buat Password Backup" else "Masukkan Password Backup") },
-            text = { OutlinedTextField(pwd, { pwd = it }, label = { Text("Password (min 6 karakter)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true) },
+        AlertDialog(
+            onDismissRequest = { pendingUri = null },
+            containerColor = AppColors.card,
+            title = { Text(if (pendingMode == "backup") "Buat Password Backup" else "Masukkan Password Backup", fontWeight = FontWeight.Bold) },
+            text = { OutlinedTextField(pwd, { pwd = it }, label = { Text("Password (min 6 karakter)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
                 TextButton(enabled = pwd.length >= 6, onClick = {
                     val uri = pendingUri!!; val isBak = pendingMode == "backup"; pendingUri = null
@@ -198,9 +297,10 @@ fun ThemeAndBackupV2Screen(app: AppContainer, onBack: () -> Unit) {
                             else msg = "❌ ${r.exceptionOrNull()?.message}"
                         }
                     }
-                }) { Text("Lanjut") }
+                }) { Text("Lanjut", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { pendingUri = null }) { Text("Batal") } })
+            dismissButton = { TextButton(onClick = { pendingUri = null }) { Text("Batal") } }
+        )
     }
 }
 
@@ -208,14 +308,29 @@ fun ThemeAndBackupV2Screen(app: AppContainer, onBack: () -> Unit) {
 @Composable
 fun AuditLogV2Screen(app: AppContainer, onBack: () -> Unit) {
     val logs by app.teamRepo.observeAudit("ALL").collectAsState(initial = emptyList())
-    Scaffold(topBar = { TopAppBar(title = { Text("Catatan Aktivitas (Audit)") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }) }) { pad ->
-        if (logs.isEmpty()) Box(Modifier.padding(pad).fillMaxSize()) { EmptyPlaceholder(Icons.Default.FactCheck, "Belum ada catatan audit") }
-        else LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(AppSp.md), verticalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+    Scaffold(
+        containerColor = AppColors.canvas,
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Catatan Aktivitas (Audit)", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
+        }
+    ) { pad ->
+        if (logs.isEmpty()) Box(Modifier.padding(pad).fillMaxSize().background(AppColors.canvas)) { EmptyPlaceholder(Icons.Default.FactCheck, "Belum ada catatan audit") }
+        else LazyColumn(Modifier.padding(pad).background(AppColors.canvas), contentPadding = PaddingValues(AppSp.md), verticalArrangement = Arrangement.spacedBy(AppSp.xs)) {
             items(logs, key = { it.id }) { l ->
-                Card(Modifier.fillMaxWidth(), shape = AppRd.card) {
+                CleanCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(AppSp.md)) {
-                        Row { Text(l.action, fontWeight = FontWeight.Bold, color = AppColors.brand, modifier = Modifier.weight(1f)); Text(l.timestamp.formatDateTime(), style = MaterialTheme.typography.labelSmall) }
-                        Text("${l.staffName}: ${l.detail}", style = MaterialTheme.typography.bodySmall)
+                        Row {
+                            Text(l.action, fontWeight = FontWeight.Bold, color = AppColors.brand, modifier = Modifier.weight(1f))
+                            Text(l.timestamp.formatDateTime(), style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.inkMuted)
+                        }
+                        Text("${l.staffName}: ${l.detail}", style = MaterialTheme.typography.bodySmall, color = AppColors.ink)
                     }
                 }
             }

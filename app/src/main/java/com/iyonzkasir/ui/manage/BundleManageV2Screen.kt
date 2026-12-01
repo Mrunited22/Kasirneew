@@ -38,9 +38,21 @@ fun BundleManageV2Screen(app: AppContainer, onBack: () -> Unit) {
     var showDlg by remember { mutableStateOf(false) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Paket Hemat / Bundling") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }) },
+        containerColor = AppColors.canvas,
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Paket Hemat / Bundling", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
+        },
         floatingActionButton = {
-            FloatingActionButton(onClick = { editing = null; showDlg = true }, containerColor = AppColors.brand) { Icon(Icons.Default.Add, null, tint = Color.White) }
+            FloatingActionButton(onClick = { editing = null; showDlg = true }, containerColor = AppColors.brand, contentColor = Color.White) {
+                Icon(Icons.Default.Add, null)
+            }
         }
     ) { pad ->
         if (bundles.isEmpty()) {
@@ -48,13 +60,13 @@ fun BundleManageV2Screen(app: AppContainer, onBack: () -> Unit) {
         } else {
             LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, top = AppSp.md, bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 items(bundles, key = { it.id }) { b ->
-                    Card(Modifier.fillMaxWidth().clickable { editing = b; showDlg = true }, shape = AppRd.card) {
+                    CleanCard(Modifier.fillMaxWidth(), onClick = { editing = b; showDlg = true }) {
                         Row(Modifier.padding(AppSp.md), verticalAlignment = Alignment.CenterVertically) {
                             MenuPhotoBox(b.localPhotoPath, b.remotePhotoUrl, "🎁", Modifier.size(52.dp).clip(AppRd.card))
                             Spacer(Modifier.width(AppSp.md))
                             Column(Modifier.weight(1f)) {
-                                Text(b.name, fontWeight = FontWeight.Bold)
-                                Text("${BundleType.fromId(b.bundleType).label} • ${b.bundlePrice.toRupiah()}", style = MaterialTheme.typography.bodySmall, color = AppColors.brand)
+                                Text(b.name, fontWeight = FontWeight.Bold, color = AppColors.ink)
+                                Text("${BundleType.fromId(b.bundleType).label} • ${b.bundlePrice.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.brand)
                             }
                             if (SessionManager.can(AppAccess.DELETE_DATA)) {
                                 IconButton(onClick = { scope.launch { app.catalogRepo.deleteBundle(b); app.triggerSyncInBackground() } }) {
@@ -69,6 +81,7 @@ fun BundleManageV2Screen(app: AppContainer, onBack: () -> Unit) {
     }
     if (showDlg) BundleEditorDlg(app, editing, products, onDismiss = { showDlg = false })
 }
+
 @Composable
 private fun BundleEditorDlg(app: AppContainer, initial: BundleEntity?, products: List<ProductEntity>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
@@ -91,23 +104,25 @@ private fun BundleEditorDlg(app: AppContainer, initial: BundleEntity?, products:
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss, title = { Text(if (initial == null) "Paket Baru" else "Edit Paket") },
+        onDismissRequest = onDismiss,
+        containerColor = AppColors.card,
+        title = { Text(if (initial == null) "Paket Baru" else "Edit Paket", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 if (localPath != null || initial?.remotePhotoUrl != null) MenuPhotoBox(localPath, initial?.remotePhotoUrl, "🎁", Modifier.fillMaxWidth().height(100.dp).clip(AppRd.card))
                 OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Pilih Foto Paket") }
-                OutlinedTextField(name, { name = it }, label = { Text("Nama Paket *") }, singleLine = true)
-                OutlinedTextField(priceTxt, { priceTxt = it.filter { c -> c.isDigit() }.take(9) }, label = { Text("Harga Jual Paket *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(origTxt, { origTxt = it.filter { c -> c.isDigit() }.take(9) }, label = { Text("Harga Coret Asli (opsional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text("Nama Paket *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(priceTxt, { priceTxt = it.filter { c -> c.isDigit() }.take(9) }, label = { Text("Harga Jual Paket *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(origTxt, { origTxt = it.filter { c -> c.isDigit() }.take(9) }, label = { Text("Harga Coret Asli (opsional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                    BundleType.entries.forEach { t -> FilterChip(selected = type == t.id, onClick = { type = t.id }, label = { Text(t.label) }) }
+                    BundleType.entries.forEach { t -> CleanFilterPill(label = t.label, selected = type == t.id, onClick = { type = t.id }) }
                 }
                 Text("Pilih Isi Menu Paket:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                 products.forEach { p ->
                     val chk = p.id in pickedIds
                     Row(Modifier.fillMaxWidth().clickable { pickedIds = if (chk) pickedIds - p.id else pickedIds + p.id }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = chk, onCheckedChange = null)
-                        Text("${p.name} (${p.sellPrice.toRupiah()})", style = MaterialTheme.typography.bodySmall)
+                        Text("${p.name} (${p.sellPrice.toRupiah()})", style = MaterialTheme.typography.bodySmall.tabular())
                     }
                 }
             }
@@ -128,7 +143,7 @@ private fun BundleEditorDlg(app: AppContainer, initial: BundleEntity?, products:
                     )
                     app.catalogRepo.saveBundle(bundle, listOf(group), options); app.triggerSyncInBackground(); onDismiss()
                 }
-            }) { Text("Simpan") }
+            }) { Text("Simpan", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )

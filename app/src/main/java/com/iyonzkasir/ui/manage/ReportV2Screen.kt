@@ -3,8 +3,10 @@ package com.iyonzkasir.ui.manage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -72,43 +74,56 @@ fun ReportV2Screen(app: AppContainer, onBack: () -> Unit) {
                 .onSuccess { exportNotice = "CSV berhasil disimpan ✅" }.onFailure { exportNotice = "Gagal export: ${it.message}" }
         }
     }
+
     Scaffold(
+        containerColor = AppColors.canvas,
         topBar = {
-            TopAppBar(
-                title = { Text("Laporan Penjualan") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
-                actions = { IconButton(onClick = { csvLauncher.launch("laporan-iyonzkasir.csv") }) { Icon(Icons.Default.FileDownload, null) } }
-            )
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Laporan Penjualan", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
+                    actions = { IconButton(onClick = { csvLauncher.launch("laporan-iyonzkasir.csv") }) { Icon(Icons.Default.FileDownload, "Export CSV", tint = AppColors.brand) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
         }
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(AppSp.md), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
+        LazyColumn(
+            Modifier.padding(pad).fillMaxSize().background(AppColors.canvas),
+            contentPadding = PaddingValues(AppSp.md),
+            verticalArrangement = Arrangement.spacedBy(AppSp.md)
+        ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                    listOf(1 to "Hari Ini", 7 to "7 Hari", 30 to "30 Hari", 0 to "Semua").forEach { (d, l) ->
-                        FilterChip(selected = days == d, onClick = { days = d }, label = { Text(l) })
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                    items(listOf(1 to "Hari Ini", 7 to "7 Hari", 30 to "30 Hari", 0 to "Semua")) { (d, l) ->
+                        CleanFilterPill(label = l, selected = days == d, onClick = { days = d })
                     }
                 }
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = AppColors.brandSoft)) {
-                    Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Ringkasan", fontWeight = FontWeight.Bold)
-                        Row { Text("Transaksi", Modifier.weight(1f)); Text("${summary.txCount}x", fontWeight = FontWeight.Bold) }
-                        Row { Text("Omzet Bersih", Modifier.weight(1f)); Text(summary.totalSales.toRupiah(), fontWeight = FontWeight.Bold, color = AppColors.brand) }
+                CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                    Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("RINGKASAN", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                        Row { Text("Transaksi", Modifier.weight(1f), color = AppColors.inkMuted); Text("${summary.txCount}x", style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = AppColors.ink) }
+                        Row { Text("Omzet Bersih", Modifier.weight(1f), color = AppColors.inkMuted); Text(summary.totalSales.toRupiah(), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = AppColors.brand) }
                         if (canSeeProfit) {
-                            Row { Text("Modal (HPP)", Modifier.weight(1f)); Text("-${summary.totalCostHpp.toRupiah()}") }
-                            Row { Text("Pengeluaran", Modifier.weight(1f)); Text("-${expenseSum.toRupiah()}", color = AppColors.danger) }
-                            HorizontalDivider()
+                            Row { Text("Modal (HPP)", Modifier.weight(1f), color = AppColors.inkMuted); Text("-${summary.totalCostHpp.toRupiah()}", style = MaterialTheme.typography.bodyMedium.tabular(), color = AppColors.ink) }
+                            Row { Text("Pengeluaran", Modifier.weight(1f), color = AppColors.inkMuted); Text("-${expenseSum.toRupiah()}", style = MaterialTheme.typography.bodyMedium.tabular(), color = AppColors.danger) }
+                            HorizontalDivider(thickness = 1.dp, color = AppColors.border)
                             val net = summary.grossProfit - expenseSum
-                            Row { Text("UNTUNG BERSIH", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(net.toRupiah(), fontWeight = FontWeight.Bold, color = if (net >= 0L) AppColors.success else AppColors.danger) }
+                            Row {
+                                Text("UNTUNG BERSIH", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = AppColors.ink)
+                                Text(net.toRupiah(), style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.Bold, color = if (net >= 0L) AppColors.success else AppColors.danger)
+                            }
                         }
                     }
                 }
             }
             item {
-                Card {
+                CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
                     Column(Modifier.padding(AppSp.lg)) {
-                        Text("Grafik Omzet 7 Hari", fontWeight = FontWeight.Bold)
+                        Text("GRAFIK OMZET 7 HARI", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
                         Spacer(Modifier.height(AppSp.md))
                         val maxVal = (chart7.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)
                         val barColor = AppColors.brand
@@ -119,21 +134,26 @@ fun ReportV2Screen(app: AppContainer, onBack: () -> Unit) {
                                 drawRoundRect(barColor, Offset(idx * bw * 2f + bw * 0.4f, size.height - h), Size(bw, h), CornerRadius(6f, 6f))
                             }
                         }
+                        Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            chart7.forEach { (lbl, _) -> Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                            chart7.forEach { (lbl, _) -> Text(lbl, style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.inkMuted) }
                         }
                     }
                 }
             }
-            item { Text("Performa Produk & Paket", fontWeight = FontWeight.Bold) }
+            item {
+                Text("PERFORMA PRODUK & PAKET", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+            }
             items(prodProfits, key = { it.itemKey }) { p ->
-                Card(Modifier.fillMaxWidth(), shape = AppRd.card) {
+                CleanCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(AppSp.md)) {
                         Column(Modifier.weight(1f)) {
-                            Text(p.name, fontWeight = FontWeight.Bold)
-                            Text("${p.totalQty}x terjual • Omzet ${p.totalGrossSales.toRupiah()}", style = MaterialTheme.typography.bodySmall)
+                            Text(p.name, fontWeight = FontWeight.Bold, color = AppColors.ink)
+                            Text("${p.totalQty}x terjual • Omzet ${p.totalGrossSales.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.inkMuted)
                         }
-                        if (canSeeProfit) Text(p.profit.toRupiah(), fontWeight = FontWeight.Bold, color = if (p.profit >= 0L) AppColors.success else AppColors.danger)
+                        if (canSeeProfit) {
+                            Text(p.profit.toRupiah(), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = if (p.profit >= 0L) AppColors.success else AppColors.danger)
+                        }
                     }
                 }
             }

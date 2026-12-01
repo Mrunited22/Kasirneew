@@ -1,11 +1,12 @@
 package com.iyonzkasir.ui.auth
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,26 +23,43 @@ fun DeviceOutletPickerScreen(app: AppContainer, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val outlets by app.teamRepo.activeOutlets.collectAsState(initial = emptyList())
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Pilih Peran Perangkat Ini") }) }) { pad ->
+    Scaffold(
+        containerColor = AppColors.canvas,
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Pilih Peran Perangkat", fontWeight = FontWeight.Bold) }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
+        }
+    ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
-            Text("HP/Tablet ini dipakai di mana?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Pilih 'Semua Cabang' untuk HP Owner, atau pilih cabang spesifik untuk HP Kasir/Dapur.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("HP atau Tablet ini dipakai di mana?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.ink)
+            Text(
+                "Pilih 'Semua Cabang' untuk HP Owner, atau pilih cabang spesifik untuk perangkat Kasir/Dapur.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.inkMuted
+            )
 
-            Card(
-                Modifier.fillMaxWidth().clickable {
+            CleanCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppRd.cardLg,
+                containerColor = AppColors.brandSoft,
+                borderColor = AppColors.brand.copy(alpha = 0.35f),
+                onClick = {
                     SessionManager.bindBusiness(ctx, SessionManager.businessId, "")
                     SessionManager.setViewingOutlet(ctx, "ALL")
                     onDone()
-                },
-                colors = CardDefaults.cardColors(containerColor = AppColors.brandSoft)
+                }
             ) {
                 Row(Modifier.padding(AppSp.lg), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AdminPanelSettings, null, tint = AppColors.brand, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Default.AdminPanelSettings, null, tint = AppColors.brand, modifier = Modifier.size(30.dp))
                     Spacer(Modifier.width(AppSp.md))
                     Column(Modifier.weight(1f)) {
-                        Text("HP Owner (Semua Cabang)", fontWeight = FontWeight.Bold)
-                        Text("Pantau seluruh gerobak, kelola karyawan & menu", style = MaterialTheme.typography.bodySmall)
+                        Text("HP Owner (Semua Cabang)", fontWeight = FontWeight.Bold, color = AppColors.ink)
+                        Text("Pantau seluruh cabang, kelola karyawan & menu", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
                     }
                     Icon(Icons.Default.ChevronRight, null, tint = AppColors.brand)
                 }
@@ -49,19 +67,22 @@ fun DeviceOutletPickerScreen(app: AppContainer, onDone: () -> Unit) {
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 items(outlets, key = { it.id }) { o ->
-                    Card(Modifier.fillMaxWidth().clickable {
-                        SessionManager.bindBusiness(ctx, SessionManager.businessId, o.id)
-                        SessionManager.setViewingOutlet(ctx, o.id)
-                        onDone()
-                    }, shape = AppRd.card) {
+                    CleanCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            SessionManager.bindBusiness(ctx, SessionManager.businessId, o.id)
+                            SessionManager.setViewingOutlet(ctx, o.id)
+                            onDone()
+                        }
+                    ) {
                         Row(Modifier.padding(AppSp.lg), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Store, null, tint = AppColors.brand)
+                            Icon(Icons.Default.Store, null, tint = AppColors.ink)
                             Spacer(Modifier.width(AppSp.md))
                             Column(Modifier.weight(1f)) {
-                                Text(o.name, fontWeight = FontWeight.SemiBold)
-                                if (o.address.isNotBlank()) Text(o.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(o.name, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
+                                if (o.address.isNotBlank()) Text(o.address, style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
                             }
-                            Icon(Icons.Default.ChevronRight, null)
+                            Icon(Icons.Default.ChevronRight, null, tint = AppColors.inkMuted)
                         }
                     }
                 }

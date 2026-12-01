@@ -1,16 +1,17 @@
 package com.iyonzkasir.ui.activity
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iyonzkasir.core.*
@@ -42,32 +43,34 @@ fun WebOrdersV2Screen(app: AppContainer, onOrderAccepted: (String) -> Unit) {
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        Modifier.fillMaxSize().background(AppColors.canvas),
         contentPadding = PaddingValues(AppSp.md),
         verticalArrangement = Arrangement.spacedBy(AppSp.md)
     ) {
         items(webOrders, key = { it.id }) { wo ->
             val st = WebOrderStatus.fromId(wo.status)
-            Card(Modifier.fillMaxWidth(), shape = AppRd.cardLg, colors = CardDefaults.cardColors(containerColor = AppColors.card)) {
+            val stColor = when (st) {
+                WebOrderStatus.PENDING -> AppColors.warning
+                WebOrderStatus.ACCEPTED -> AppColors.success
+                WebOrderStatus.REJECTED -> AppColors.danger
+            }
+            CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
                 Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(wo.customerName.ifBlank { "Pelanggan Web" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Surface(
-                            color = when (st) {
-                                WebOrderStatus.PENDING -> AppColors.warning
-                                WebOrderStatus.ACCEPTED -> AppColors.success
-                                WebOrderStatus.REJECTED -> AppColors.danger
-                            },
-                            shape = AppRd.xs.let { androidx.compose.foundation.shape.RoundedCornerShape(it) }
-                        ) {
-                            Text(st.label, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(wo.customerName.ifBlank { "Pelanggan Web" }, fontWeight = FontWeight.Bold, color = AppColors.ink, modifier = Modifier.weight(1f))
+                        Surface(color = stColor.copy(alpha = 0.14f), shape = RoundedCornerShape(AppRd.xs)) {
+                            Text(st.label, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = stColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text(buildString {
-                        if (wo.tableNumber.isNotBlank()) append("Meja ${wo.tableNumber} • ")
-                        if (wo.customerPhone.isNotBlank()) append("${wo.customerPhone} • ")
-                        append(wo.timestamp.formatDateTime())
-                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        buildString {
+                            if (wo.tableNumber.isNotBlank()) append("Meja ${wo.tableNumber} • ")
+                            if (wo.customerPhone.isNotBlank()) append("${wo.customerPhone} • ")
+                            append(wo.timestamp.formatDateTime())
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.inkMuted
+                    )
 
                     val parsed = remember(wo.itemsJson) {
                         runCatching {
@@ -78,30 +81,45 @@ fun WebOrdersV2Screen(app: AppContainer, onOrderAccepted: (String) -> Unit) {
                             }
                         }.getOrDefault(emptyList())
                     }
-                    parsed.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall) }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp), thickness = 1.dp, color = AppColors.border)
+                    parsed.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall, color = AppColors.ink) }
                     if (wo.note.isNotBlank()) Text("Catatan: ${wo.note}", style = MaterialTheme.typography.bodySmall, color = AppColors.danger)
-                    Row { Text("Total", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(wo.total.toRupiah(), fontWeight = FontWeight.Bold, color = AppColors.brand) }
+                    Row(Modifier.padding(top = 4.dp)) {
+                        Text("Total", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = AppColors.ink)
+                        Text(wo.total.toRupiah(), style = MaterialTheme.typography.bodyLarge.tabular(), fontWeight = FontWeight.Bold, color = AppColors.brand)
+                    }
 
                     if (st == WebOrderStatus.PENDING) {
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    app.orderRepo.rejectWebOrder(wo.id)
-                                    val slug = app.prefRepo.getWebSlug()
-                                    runCatching { app.gateway.updateWebOrderStatus(slug, wo.id, WebOrderStatus.REJECTED.id) }
-                                }
-                            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.danger)) { Text("Tolak") }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        app.orderRepo.rejectWebOrder(wo.id)
+                                        val slug = app.prefRepo.getWebSlug()
+                                        runCatching { app.gateway.updateWebOrderStatus(slug, wo.id, WebOrderStatus.REJECTED.id) }
+                                    }
+                                },
+                                shape = AppRd.card,
+                                border = BorderStroke(1.dp, AppColors.border),
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.danger)
+                            ) { Text("Tolak", fontWeight = FontWeight.SemiBold) }
 
-                            Button(onClick = {
-                                scope.launch {
-                                    val created = app.orderRepo.acceptWebOrder(wo, targetOutletId, targetOutletName)
-                                    val slug = app.prefRepo.getWebSlug()
-                                    runCatching { app.gateway.updateWebOrderStatus(slug, wo.id, WebOrderStatus.ACCEPTED.id) }
-                                    app.triggerSyncInBackground()
-                                    onOrderAccepted(created.id)
-                                }
-                            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)) { Text("Terima & Proses") }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        val created = app.orderRepo.acceptWebOrder(wo, targetOutletId, targetOutletName)
+                                        val slug = app.prefRepo.getWebSlug()
+                                        runCatching { app.gateway.updateWebOrderStatus(slug, wo.id, WebOrderStatus.ACCEPTED.id) }
+                                        app.triggerSyncInBackground()
+                                        onOrderAccepted(created.id)
+                                    }
+                                },
+                                shape = AppRd.card,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)
+                            ) { Text("Terima & Proses", fontWeight = FontWeight.Bold) }
                         }
                     }
                 }

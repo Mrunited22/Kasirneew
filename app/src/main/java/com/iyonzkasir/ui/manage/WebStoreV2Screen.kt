@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -55,115 +57,140 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
     } else ""
 
     Scaffold(
+        containerColor = AppColors.canvas,
         topBar = {
-            TopAppBar(
-                title = { Text("Menu Online & Link Meja") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
-            )
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
+                    title = { Text("Menu Online & Link Meja", fontWeight = FontWeight.Bold) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                )
+                HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+            }
         }
     ) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSp.lg),
+            Modifier.padding(pad).fillMaxSize().background(AppColors.canvas).verticalScroll(rememberScrollState()).padding(AppSp.lg),
             verticalArrangement = Arrangement.spacedBy(AppSp.md)
         ) {
-            Text("Info Cabang untuk Web", fontWeight = FontWeight.Bold)
-            if (outlets.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
-                    items(outlets, key = { it.id }) { o ->
-                        FilterChip(selected = o.id == chosenOutlet?.id, onClick = { selectedOutletId = o.id }, label = { Text(o.name) })
+            CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
+                    Text("PUBLIKASI MENU DIGITAL", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    if (outlets.size > 1) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                            items(outlets, key = { it.id }) { o ->
+                                CleanFilterPill(o.name, o.id == chosenOutlet?.id, { selectedOutletId = o.id })
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = slugInput,
+                        onValueChange = {
+                            slugInput = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' }.take(32)
+                            statusMsg = null
+                        },
+                        label = { Text("Link Toko (Store ID) *") },
+                        placeholder = { Text("cth: warung-berkah") },
+                        supportingText = { Text("Huruf kecil, angka, dan tanda '-' (min 3 karakter)") },
+                        singleLine = true,
+                        enabled = !busy,
+                        shape = AppRd.card,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            val cleanSlug = slugInput.trim('-')
+                            if (cleanSlug.length < 3) {
+                                isError = true; statusMsg = "Link minimal 3 karakter"; return@Button
+                            }
+                            busy = true; statusMsg = "Menyiapkan foto & menyinkronkan menu..."
+                            isError = false
+                            scope.launch {
+                                val avail = app.gateway.checkSlugAvailable(cleanSlug, SessionManager.businessId).getOrElse { false }
+                                if (!avail) {
+                                    busy = false; isError = true
+                                    statusMsg = "Link '$cleanSlug' sudah dipakai toko lain"; return@launch
+                                }
+                                app.syncNow()
+                                val prods = app.catalogRepo.products.first()
+                                val bundles = app.catalogRepo.bundles.first()
+                                val groupsMap = mutableMapOf<String, List<BundleGroupEntity>>()
+                                val optionsMap = mutableMapOf<String, List<BundleOptionEntity>>()
+                                bundles.forEach { b ->
+                                    val (_, gs, om) = app.catalogRepo.loadBundleFull(b.id)
+                                    groupsMap[b.id] = gs
+                                    om.forEach { (gid, opts) -> optionsMap[gid] = opts }
+                                }
+                                val colorHex = String.format(Locale.US, "#%06X", (0xFFFFFF and AppThemeState.preset.primaryHex.toInt()))
+                                val tax = app.prefRepo.getDefaultTaxPercent()
+                                val res = app.gateway.publishWebStorefront(
+                                    businessId = SessionManager.businessId,
+                                    slug = cleanSlug,
+                                    storeName = chosenOutlet?.name ?: "Toko Saya",
+                                    address = chosenOutlet?.address ?: "",
+                                    phoneWa = normalizeWaPhone(chosenOutlet?.phoneWa ?: ""),
+                                    themeColorHex = colorHex,
+                                    taxPercent = tax,
+                                    products = prods,
+                                    bundles = bundles,
+                                    groupsMap = groupsMap,
+                                    optionsMap = optionsMap
+                                )
+                                busy = false
+                                res.onSuccess {
+                                    app.prefRepo.setWebSlug(cleanSlug)
+                                    savedSlug = cleanSlug; slugInput = cleanSlug
+                                    app.startRealtimeListeners()
+                                    isError = false; statusMsg = "✅ Menu online berhasil dipublikasikan!"
+                                }.onFailure {
+                                    isError = true; statusMsg = "❌ Gagal: ${it.message}"
+                                }
+                            }
+                        },
+                        enabled = !busy && slugInput.length >= 3,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = AppRd.card,
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)
+                    ) {
+                        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        else Text("Sync & Publikasikan Menu Web", fontWeight = FontWeight.Bold)
+                    }
+                    statusMsg?.let {
+                        Text(it, color = if (isError) AppColors.danger else AppColors.success, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-            OutlinedTextField(
-                value = slugInput,
-                onValueChange = {
-                    slugInput = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' }.take(32)
-                    statusMsg = null
-                },
-                label = { Text("Link Toko (Store ID) *") },
-                placeholder = { Text("cth: kopi-iyonz") },
-                supportingText = { Text("Huruf kecil, angka, dan tanda '-' (min 3 karakter)") },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    val cleanSlug = slugInput.trim('-')
-                    if (cleanSlug.length < 3) {
-                        isError = true; statusMsg = "Link minimal 3 karakter"; return@Button
-                    }
-                    busy = true; statusMsg = "Menyiapkan foto & menyinkronkan menu..."
-                    isError = false
-                    scope.launch {
-                        val avail = app.gateway.checkSlugAvailable(cleanSlug, SessionManager.businessId).getOrElse { false }
-                        if (!avail) {
-                            busy = false; isError = true
-                            statusMsg = "Link '$cleanSlug' sudah dipakai toko lain"; return@launch
-                        }
-                        app.syncNow()
-                        val prods = app.catalogRepo.products.first()
-                        val bundles = app.catalogRepo.bundles.first()
-                        val groupsMap = mutableMapOf<String, List<BundleGroupEntity>>()
-                        val optionsMap = mutableMapOf<String, List<BundleOptionEntity>>()
-                        bundles.forEach { b ->
-                            val (_, gs, om) = app.catalogRepo.loadBundleFull(b.id)
-                            groupsMap[b.id] = gs
-                            om.forEach { (gid, opts) -> optionsMap[gid] = opts }
-                        }
-                        val colorHex = String.format(Locale.US, "#%06X", (0xFFFFFF and AppThemeState.preset.primaryHex.toInt()))
-                        val tax = app.prefRepo.getDefaultTaxPercent()
-                        val res = app.gateway.publishWebStorefront(
-                            businessId = SessionManager.businessId,
-                            slug = cleanSlug,
-                            storeName = chosenOutlet?.name ?: "Toko Saya",
-                            address = chosenOutlet?.address ?: "",
-                            phoneWa = normalizeWaPhone(chosenOutlet?.phoneWa ?: ""),
-                            themeColorHex = colorHex,
-                            taxPercent = tax,
-                            products = prods,
-                            bundles = bundles,
-                            groupsMap = groupsMap,
-                            optionsMap = optionsMap
-                        )
-                        busy = false
-                        res.onSuccess {
-                            app.prefRepo.setWebSlug(cleanSlug)
-                            savedSlug = cleanSlug; slugInput = cleanSlug
-                            app.startRealtimeListeners()
-                            isError = false; statusMsg = "✅ Menu online berhasil dipublikasikan!"
-                        }.onFailure {
-                            isError = true; statusMsg = "❌ Gagal: ${it.message}"
-                        }
-                    }
-                },
-                enabled = !busy && slugInput.length >= 3,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)
-            ) {
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                else Text("Sync & Publikasikan Menu Web", fontWeight = FontWeight.Bold)
-            }
-            statusMsg?.let {
-                Text(it, color = if (isError) AppColors.danger else AppColors.success, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            }
+
             if (activeUrl.isNotBlank()) {
-                HorizontalDivider()
-                Text("Link Pembeli / QR Meja", fontWeight = FontWeight.Bold)
-                OutlinedTextField(tableNo, { tableNo = it.take(10) }, label = { Text("Nomor Meja (opsional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Card(colors = CardDefaults.cardColors(containerColor = AppColors.brandSoft)) {
-                    Text(activeUrl, Modifier.padding(AppSp.md), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                    OutlinedButton(onClick = {
-                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .setPrimaryClip(ClipData.newPlainText("Web Menu", activeUrl))
-                        statusMsg = "Link disalin ✅"; isError = false
-                    }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Salin Link") }
-                    Button(onClick = {
-                        runCatching { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, activeUrl) }, "Bagikan Link Menu")) }
-                    }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)) {
-                        Icon(Icons.Default.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Bagikan")
+                CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                    Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
+                        Text("LINK PEMBELI / QR MEJA", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                        OutlinedTextField(tableNo, { tableNo = it.take(10) }, label = { Text("Nomor Meja (opsional)") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
+                        Surface(color = AppColors.cardAlt, shape = AppRd.card, border = BorderStroke(1.dp, AppColors.border)) {
+                            Text(activeUrl, Modifier.padding(AppSp.md).fillMaxWidth(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                            OutlinedButton(
+                                onClick = {
+                                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                        .setPrimaryClip(ClipData.newPlainText("Web Menu", activeUrl))
+                                    statusMsg = "Link disalin ✅"; isError = false
+                                },
+                                border = BorderStroke(1.dp, AppColors.border),
+                                shape = AppRd.card,
+                                modifier = Modifier.weight(1f)
+                            ) { Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp), tint = AppColors.ink); Spacer(Modifier.width(4.dp)); Text("Salin", color = AppColors.ink) }
+                            Button(
+                                onClick = {
+                                    runCatching { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, activeUrl) }, "Bagikan Link Menu")) }
+                                },
+                                shape = AppRd.card,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand)
+                            ) {
+                                Icon(Icons.Default.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Bagikan")
+                            }
+                        }
                     }
                 }
             }
