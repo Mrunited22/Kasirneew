@@ -684,7 +684,7 @@ private fun PosListRow(
             }
             Spacer(Modifier.width(AppSp.sm))
             if (!isAvail) {
-                Surface(color = AppColors.cardAlt, shape = AppRd.xs) {
+                Surface(color = AppColors.cardAlt, shape = RoundedCornerShape(AppRd.xs)) {
                     Text("HABIS", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.danger)
                 }
             } else if (inCartQty > 0.0) {
