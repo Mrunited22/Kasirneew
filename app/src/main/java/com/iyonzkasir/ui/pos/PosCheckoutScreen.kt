@@ -32,6 +32,7 @@ fun PosCheckoutScreen(
     onPaid: (OrderEntity) -> Unit,
     onSavedOpenBill: () -> Unit
 ) {
+    val cfg = BusinessConfigState.current
     val outlets by app.teamRepo.activeOutlets.collectAsState(initial = emptyList())
     val activeOutletId = SessionManager.activeTransactionOutletId(outlets.firstOrNull()?.id.orEmpty())
     val activeOutletName = outlets.firstOrNull { it.id == activeOutletId }?.name ?: ""
@@ -41,7 +42,9 @@ fun PosCheckoutScreen(
     val subtotal by controller.subtotal.collectAsState()
     val disc = controller.calcDiscount(subtotal)
     val beforePts = (subtotal - disc - controller.voucherAmount).coerceAtLeast(0L)
-    val usablePts = controller.selectedMember?.let { minOf(it.points, LoyaltyRules.rupiahToPoints(beforePts)) } ?: 0
+    val usablePts = if (cfg.enableMembersPoints) {
+        controller.selectedMember?.let { minOf(it.points, LoyaltyRules.rupiahToPoints(beforePts)) } ?: 0
+    } else 0
     LaunchedEffect(usablePts) {
         if (controller.pointsToRedeem > usablePts) controller.pointsToRedeem = usablePts
     }
@@ -58,11 +61,11 @@ fun PosCheckoutScreen(
     var showMemberDlg by remember { mutableStateOf(false) }
     var noteFor by remember { mutableStateOf<CartItem?>(null) }
 
-    val canDiscount = SessionManager.can(AppAccess.GIVE_DISCOUNT)
-    val methods = remember(controller.activePayments, controller.selectedMember) {
+    val canDiscount = cfg.enableDiscountVoucher && SessionManager.can(AppAccess.GIVE_DISCOUNT)
+    val methods = remember(controller.activePayments, controller.selectedMember, cfg.enableKasbon) {
         PaymentMethod.entries.filter {
             (controller.activePayments.isEmpty() || it.id in controller.activePayments) &&
-                (it != PaymentMethod.KASBON || controller.selectedMember != null)
+                (it != PaymentMethod.KASBON || (cfg.enableKasbon && controller.selectedMember != null))
         }
     }
     LaunchedEffect(methods) { if (methods.none { it.id == paymentMethod } && methods.isNotEmpty()) paymentMethod = methods.first().id }
@@ -91,20 +94,22 @@ fun PosCheckoutScreen(
                         Modifier.fillMaxWidth().padding(horizontal = AppSp.lg, vertical = AppSp.md),
                         horizontalArrangement = Arrangement.spacedBy(AppSp.sm)
                     ) {
-                        OutlinedButton(
-                            onClick = { controller.submitOrder(activeOutletId, activeOutletName, true, "", 0L) { onSavedOpenBill() } },
-                            enabled = cart.isNotEmpty(),
-                            shape = AppRd.card,
-                            border = BorderStroke(1.dp, AppColors.border),
-                            modifier = Modifier.weight(0.4f).height(52.dp)
-                        ) { Text("Open Bill", color = AppColors.ink, fontWeight = FontWeight.SemiBold) }
+                        if (cfg.enableOpenBill) {
+                            OutlinedButton(
+                                onClick = { controller.submitOrder(activeOutletId, activeOutletName, true, "", 0L) { onSavedOpenBill() } },
+                                enabled = cart.isNotEmpty(),
+                                shape = AppRd.card,
+                                border = BorderStroke(1.dp, AppColors.border),
+                                modifier = Modifier.weight(0.4f).height(52.dp)
+                            ) { Text("Open Bill", color = AppColors.ink, fontWeight = FontWeight.SemiBold) }
+                        }
 
                         Button(
                             onClick = { controller.submitOrder(activeOutletId, activeOutletName, false, paymentMethod, paidLong) { onPaid(it) } },
                             enabled = canPay,
                             shape = AppRd.card,
                             colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand),
-                            modifier = Modifier.weight(0.6f).height(52.dp)
+                            modifier = Modifier.weight(if (cfg.enableOpenBill) 0.6f else 1f).height(52.dp)
                         ) { Text("Bayar • ${total.toRupiah()}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall.tabular()) }
                     }
                 }
@@ -116,12 +121,11 @@ fun PosCheckoutScreen(
             contentPadding = PaddingValues(AppSp.lg),
             verticalArrangement = Arrangement.spacedBy(AppSp.md)
         ) {
-            // ── Daftar Item dalam 1 Kartu ──
             item {
                 CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
                     Column(Modifier.padding(AppSp.lg)) {
                         Text(
-                            "PESANAN (${cart.sumOf { it.qty }} ITEM)",
+                            "PESANAN (${cart.sumOf { it.qty }.formatQty()} ITEM)",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = AppColors.inkMuted
@@ -132,16 +136,20 @@ fun PosCheckoutScreen(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(item.name, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
+                                    val unitStr = if (cfg.enableUnits && item.unit.isNotBlank()) " ${item.unit}" else ""
                                     Text(
-                                        "${item.unitPrice.toRupiah()} × ${item.qty} = ${item.lineTotal.toRupiah()}",
+                                        "${item.unitPrice.toRupiah()} × ${item.qty.formatQty()}$unitStr = ${item.lineTotal.toRupiah()}",
                                         style = MaterialTheme.typography.bodySmall.tabular(),
-                                        color = AppColors.inkMuted
+                                        color = if (item.isWholesaleApplied) AppColors.success else AppColors.inkMuted
                                     )
+                                    if (item.isWholesaleApplied) {
+                                        Text("Harga grosir aktif", style = MaterialTheme.typography.labelSmall, color = AppColors.success)
+                                    }
                                     if (item.note.isNotBlank()) {
                                         Text("Catatan: ${item.note}", style = MaterialTheme.typography.labelSmall, color = AppColors.brand)
                                     }
                                 }
-                                if (!item.isBundle) {
+                                if (!item.isBundle && !item.isCustomAmount) {
                                     IconButton(onClick = { noteFor = item }, modifier = Modifier.size(34.dp)) {
                                         Icon(Icons.Default.EditNote, "Catatan", tint = AppColors.inkMuted, modifier = Modifier.size(20.dp))
                                     }
@@ -156,10 +164,11 @@ fun PosCheckoutScreen(
                                         IconButton(onClick = { controller.decrease(item.key) }, modifier = Modifier.size(32.dp)) {
                                             Icon(Icons.Default.Remove, null, Modifier.size(16.dp), tint = AppColors.ink)
                                         }
-                                        Text("${item.qty}", style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
+                                        Text(item.qty.formatQty(), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
                                         IconButton(onClick = {
                                             if (item.isBundle) controller.addBundle(item.bundle!!, item.picks)
-                                            else controller.addProduct(item.product!!, null, item.note)
+                                            else if (item.product != null) controller.addProduct(item.product, null, item.note)
+                                            else controller.setQty(item.key, item.qty + 1.0)
                                         }, modifier = Modifier.size(32.dp)) {
                                             Icon(Icons.Default.Add, null, Modifier.size(16.dp), tint = AppColors.ink)
                                         }
@@ -171,29 +180,32 @@ fun PosCheckoutScreen(
                 }
             }
 
-            // ── Pelanggan, Poin, Diskon & Ringkasan ──
             item {
                 CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
                     Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                            OutlinedButton(
-                                onClick = { showMemberDlg = true },
-                                shape = AppRd.card,
-                                border = BorderStroke(1.dp, AppColors.border),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.PersonOutline, null, Modifier.size(16.dp), tint = AppColors.ink)
-                                Spacer(Modifier.width(6.dp))
-                                Text(controller.selectedMember?.name ?: "Pelanggan", maxLines = 1, color = AppColors.ink)
-                            }
-                            if (canDiscount) {
-                                OutlinedButton(
-                                    onClick = { showDiscountDlg = true },
-                                    shape = AppRd.card,
-                                    border = BorderStroke(1.dp, AppColors.border),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(if (disc > 0L) "Diskon -${disc.toRupiah()}" else "+ Diskon", color = if (disc > 0L) AppColors.danger else AppColors.ink)
+                        if (cfg.enableMembersPoints || canDiscount) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                                if (cfg.enableMembersPoints) {
+                                    OutlinedButton(
+                                        onClick = { showMemberDlg = true },
+                                        shape = AppRd.card,
+                                        border = BorderStroke(1.dp, AppColors.border),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.PersonOutline, null, Modifier.size(16.dp), tint = AppColors.ink)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(controller.selectedMember?.name ?: "Pelanggan", maxLines = 1, color = AppColors.ink)
+                                    }
+                                }
+                                if (canDiscount) {
+                                    OutlinedButton(
+                                        onClick = { showDiscountDlg = true },
+                                        shape = AppRd.card,
+                                        border = BorderStroke(1.dp, AppColors.border),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(if (disc > 0L) "Diskon -${disc.toRupiah()}" else "+ Diskon", color = if (disc > 0L) AppColors.danger else AppColors.ink)
+                                    }
                                 }
                             }
                         }
@@ -255,7 +267,6 @@ fun PosCheckoutScreen(
                 }
             }
 
-            // ── Metode Pembayaran ──
             item {
                 CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
                     Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {

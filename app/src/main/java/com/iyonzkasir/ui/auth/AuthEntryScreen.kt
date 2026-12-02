@@ -71,7 +71,7 @@ fun AuthEntryScreen(
         }
         Spacer(Modifier.height(AppSp.md))
         Text("iyonzkasir", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = AppColors.ink)
-        Text("Kasir bersih untuk warung, kafe & multi-cabang", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
+        Text("Kasir fleksibel untuk kuliner, warung, toko & jasa", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
         Spacer(Modifier.height(AppSp.lg))
 
         OutlinedButton(
@@ -99,7 +99,6 @@ fun AuthEntryScreen(
                                     val (outlet, owner) = app.teamRepo.createInitialSetup(info.uid, ownerN, bizN)
                                     SessionManager.setViewingOutlet(ctx, outlet.id)
                                     SessionManager.loginStaff(ctx, owner.toSessionUser())
-                                    app.syncNow()
                                     busy = false
                                     onAuthenticated(true)
                                 } else {
@@ -191,7 +190,8 @@ fun AuthEntryScreen(
                                     val (outlet, owner) = app.teamRepo.createInitialSetup(info.uid, ownerName, businessName)
                                     SessionManager.setViewingOutlet(ctx, outlet.id)
                                     SessionManager.loginStaff(ctx, owner.toSessionUser())
-                                    app.syncNow(); busy = false; onAuthenticated(true)
+                                    busy = false
+                                    onAuthenticated(true)
                                 }.onFailure { busy = false; errorMsg = it.message ?: "Pendaftaran gagal" }
                             } else {
                                 app.gateway.loginOwner(email, password).onSuccess { info ->
@@ -199,7 +199,8 @@ fun AuthEntryScreen(
                                     val syncRes = app.syncNow()
                                     if (syncRes.isFailure) { busy = false; errorMsg = "Gagal tarik data: ${syncRes.exceptionOrNull()?.message}"; return@onSuccess }
                                     if (app.teamRepo.getOwner() == null) app.teamRepo.createInitialSetup(info.uid, info.displayName.ifBlank { "Owner" }, "Usaha Saya")
-                                    busy = false; onAuthenticated(false)
+                                    busy = false
+                                    onAuthenticated(false)
                                 }.onFailure { busy = false; errorMsg = it.message ?: "Email atau password salah" }
                             }
                         }
@@ -208,7 +209,7 @@ fun AuthEntryScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand), shape = AppRd.card
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                    else Text(if (isRegisterMode) "Daftar & Mulai Jualan" else "Masuk", fontWeight = FontWeight.Bold)
+                    else Text(if (isRegisterMode) "Daftar & Lanjut Setup" else "Masuk", fontWeight = FontWeight.Bold)
                 }
 
                 if (!isRegisterMode) {

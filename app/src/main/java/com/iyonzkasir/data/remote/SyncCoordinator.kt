@@ -1,6 +1,8 @@
 package com.iyonzkasir.data.remote
 
 import android.content.Context
+import com.iyonzkasir.core.BusinessConfig
+import com.iyonzkasir.core.BusinessConfigState
 import com.iyonzkasir.core.SyncStatus
 import com.iyonzkasir.data.local.*
 import kotlinx.coroutines.sync.Mutex
@@ -22,11 +24,26 @@ class SyncCoordinator(
         return@withLock runCatching {
             var pushed = 0
 
+            val rawCfg = db.localPrefDao().get("v2_business_config")?.value.orEmpty()
+            val localCfg = if (rawCfg.isNotBlank()) BusinessConfig.fromJsonString(rawCfg) else null
+            val lastCfgSynced = db.localPrefDao().get("v2_config_synced_at")?.value?.toLongOrNull() ?: 0L
+            if (localCfg != null && localCfg.updatedAt > lastCfgSynced) {
+                gateway.pushBusinessConfig(businessId, localCfg)
+                db.localPrefDao().set(LocalPrefEntity("v2_config_synced_at", localCfg.updatedAt.toString()))
+                pushed++
+            }
+
             val pendingOutlets = db.outletDao().getPendingSync()
             if (pendingOutlets.isNotEmpty()) {
                 gateway.pushOutlets(businessId, pendingOutlets)
                 pendingOutlets.forEach { db.outletDao().setSyncStatus(it.id, SyncStatus.SYNCED.id) }
                 pushed += pendingOutlets.size
+            }
+            val pendingTables = db.tableDao().getPendingSync()
+            if (pendingTables.isNotEmpty()) {
+                gateway.pushTables(businessId, pendingTables)
+                pendingTables.forEach { db.tableDao().setSyncStatus(it.id, SyncStatus.SYNCED.id) }
+                pushed += pendingTables.size
             }
             val pendingStaff = db.staffDao().getPendingSync()
             if (pendingStaff.isNotEmpty()) {
@@ -126,9 +143,21 @@ class SyncCoordinator(
             var pulled = 0
             if (snap.webSlug.isNotBlank()) db.localPrefDao().set(LocalPrefEntity("v2_web_slug", snap.webSlug))
 
+            val remoteCfg = snap.businessConfig
+            if (remoteCfg != null && (localCfg == null || remoteCfg.updatedAt > localCfg.updatedAt)) {
+                db.localPrefDao().set(LocalPrefEntity("v2_business_config", remoteCfg.toJsonString()))
+                db.localPrefDao().set(LocalPrefEntity("v2_config_synced_at", remoteCfg.updatedAt.toString()))
+                BusinessConfigState.update(remoteCfg)
+                pulled++
+            }
+
             snap.outlets.forEach { r ->
                 val l = db.outletDao().getById(r.id)
                 if (l == null || l.syncStatus == SyncStatus.SYNCED.id || r.updatedAt > l.updatedAt) { db.outletDao().upsert(r); pulled++ }
+            }
+            snap.tables.forEach { r ->
+                val l = db.tableDao().getById(r.id)
+                if (l == null || l.syncStatus == SyncStatus.SYNCED.id || r.updatedAt > l.updatedAt) { db.tableDao().upsert(r); pulled++ }
             }
             snap.staff.forEach { r ->
                 val l = db.staffDao().getById(r.id)

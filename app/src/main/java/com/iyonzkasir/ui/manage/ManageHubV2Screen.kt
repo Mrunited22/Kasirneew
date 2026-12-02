@@ -26,6 +26,7 @@ private data class ManageMenuRow(val title: String, val sub: String, val icon: I
 @Composable
 fun ManageHubV2Screen(
     app: AppContainer,
+    onOpenBusinessSettings: () -> Unit,
     onOpenCatalog: (Int) -> Unit,
     onOpenNoteImport: () -> Unit,
     onOpenBundles: () -> Unit,
@@ -42,14 +43,22 @@ fun ManageHubV2Screen(
 ) {
     val ctx = LocalContext.current
     val user by SessionManager.userState
+    val cfg = BusinessConfigState.current
     var confirmLogoutBiz by remember { mutableStateOf(false) }
 
-    val rows = remember(user) {
+    val rows = remember(user, cfg) {
         buildList {
+            if (user?.isOwner == true || SessionManager.can(AppAccess.SETTINGS)) {
+                add(ManageMenuRow("Mode & Fitur Usaha", "${cfg.modeEnum().label} • Atur saklar fitur", Icons.Default.DashboardCustomize, onOpenBusinessSettings))
+            }
             if (SessionManager.can(AppAccess.MENU_MGMT)) {
                 add(ManageMenuRow("Produk & Kategori", "Atur menu, sembako, harga & foto", Icons.Default.RestaurantMenu) { onOpenCatalog(0) })
-                add(ManageMenuRow("Import AI (Nota / Foto / Suara)", "Scan kertas nota atau dikte barang otomatis", Icons.Default.DocumentScanner, onOpenNoteImport))
-                add(ManageMenuRow("Paket Hemat / Bundling", "Buat menu paket combo promo", Icons.Default.CardGiftcard, onOpenBundles))
+                if (cfg.enableAiImport) {
+                    add(ManageMenuRow("Import AI (Nota / Foto / Suara)", "Scan kertas nota atau dikte barang otomatis", Icons.Default.DocumentScanner, onOpenNoteImport))
+                }
+                if (cfg.enableBundles) {
+                    add(ManageMenuRow("Paket Hemat / Bundling", "Buat menu paket combo promo", Icons.Default.CardGiftcard, onOpenBundles))
+                }
             }
             if (SessionManager.can(AppAccess.STOCK)) {
                 add(ManageMenuRow("Stok Cabang", "Pantau stok menipis & opname", Icons.Default.Inventory) { onOpenCatalog(2) })
@@ -60,7 +69,7 @@ fun ManageHubV2Screen(
             if (SessionManager.can(AppAccess.REPORT)) {
                 add(ManageMenuRow("Laporan & Export CSV", "Omzet, grafik, laba & excel CSV", Icons.Default.BarChart, onOpenReport))
             }
-            if (SessionManager.can(AppAccess.SHIFT)) {
+            if (cfg.enableShift && SessionManager.can(AppAccess.SHIFT)) {
                 add(ManageMenuRow("Shift Kasir", "Buka/tutup shift & rekap kas", Icons.Default.Schedule, onOpenShift))
             }
             if (SessionManager.can(AppAccess.MANAGE_TEAM)) {

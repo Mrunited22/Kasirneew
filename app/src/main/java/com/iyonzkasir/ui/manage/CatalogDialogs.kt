@@ -23,7 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,11 +40,15 @@ import kotlinx.coroutines.launch
 fun ProductEditorDlg(app: AppContainer, initial: ProductEntity?, categories: List<CategoryEntity>, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val cfg = BusinessConfigState.current
     val canEditPrice = initial == null || SessionManager.can(AppAccess.EDIT_PRICE)
     val canSeeCost = SessionManager.can(AppAccess.VIEW_PROFIT_HPP)
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var priceTxt by remember { mutableStateOf(if ((initial?.sellPrice ?: 0L) > 0L) initial!!.sellPrice.toString() else "") }
     var costTxt by remember { mutableStateOf(if ((initial?.costPrice ?: 0L) > 0L) initial!!.costPrice.toString() else "") }
+    var unit by remember { mutableStateOf(initial?.unit?.ifBlank { "pcs" } ?: "pcs") }
+    var wholesaleMinTxt by remember { mutableStateOf(if ((initial?.wholesaleMinQty ?: 0) > 0) initial!!.wholesaleMinQty.toString() else "") }
+    var wholesalePriceTxt by remember { mutableStateOf(if ((initial?.wholesalePrice ?: 0L) > 0L) initial!!.wholesalePrice.toString() else "") }
     var catId by remember { mutableStateOf(initial?.categoryId ?: categories.firstOrNull()?.id.orEmpty()) }
     var catName by remember { mutableStateOf(initial?.categoryName ?: categories.firstOrNull()?.name ?: "Umum") }
     var barcode by remember { mutableStateOf(initial?.barcode ?: "") }
@@ -86,7 +89,7 @@ fun ProductEditorDlg(app: AppContainer, initial: ProductEntity?, categories: Lis
         containerColor = AppColors.card,
         title = { Text(if (initial == null) "Produk Baru" else "Edit Produk", fontWeight = FontWeight.Bold) },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+            Column(Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 if (localPath != null || initial?.remotePhotoUrl != null) {
                     MenuPhotoBox(localPath, initial?.remotePhotoUrl, modifier = Modifier.fillMaxWidth().height(120.dp).clip(AppRd.card))
                 }
@@ -112,6 +115,23 @@ fun ProductEditorDlg(app: AppContainer, initial: ProductEntity?, categories: Lis
                     OutlinedTextField(costTxt, { costTxt = it.filter { c -> c.isDigit() }.take(9) }, enabled = canEditPrice,
                         label = { Text("Harga Modal / HPP (opsional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 }
+                if (cfg.enableUnits) {
+                    Text("Satuan", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                        items(listOf("pcs", "kg", "gram", "sak", "meter", "dus", "botol", "porsi", "jam")) { u ->
+                            CleanFilterPill(label = u, selected = unit == u, onClick = { unit = u })
+                        }
+                    }
+                    OutlinedTextField(unit, { unit = it.take(12) }, label = { Text("Atau ketik satuan") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
+                }
+                if (cfg.enableWholesalePrice && canEditPrice) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                        OutlinedTextField(wholesaleMinTxt, { wholesaleMinTxt = it.filter { c -> c.isDigit() }.take(4) },
+                            label = { Text("Min. Grosir") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card, modifier = Modifier.weight(0.42f))
+                        OutlinedTextField(wholesalePriceTxt, { wholesalePriceTxt = it.filter { c -> c.isDigit() }.take(9) },
+                            label = { Text("Harga Grosir") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card, modifier = Modifier.weight(0.58f))
+                    }
+                }
                 if (categories.isNotEmpty()) {
                     Text("Kategori", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
@@ -136,7 +156,11 @@ fun ProductEditorDlg(app: AppContainer, initial: ProductEntity?, categories: Lis
                     if (app.catalogRepo.isBarcodeDuplicate(barcode, prodId)) { err = "Barcode sudah dipakai produk lain"; return@launch }
                     val prod = (initial ?: ProductEntity(id = prodId, businessId = SessionManager.businessId)).copy(
                         name = name.trim(), sellPrice = price, costPrice = costTxt.toLongOrNull() ?: 0L,
-                        categoryId = catId, categoryName = catName, barcode = barcode.trim(), trackStock = trackStock, localPhotoPath = localPath
+                        categoryId = catId, categoryName = catName, barcode = barcode.trim(), trackStock = trackStock,
+                        unit = unit.trim().ifBlank { "pcs" },
+                        wholesaleMinQty = wholesaleMinTxt.toIntOrNull() ?: 0,
+                        wholesalePrice = wholesalePriceTxt.toLongOrNull() ?: 0L,
+                        localPhotoPath = localPath
                     )
                     app.catalogRepo.saveProduct(prod); app.triggerSyncInBackground(); onDismiss()
                 }
@@ -191,8 +215,8 @@ fun CategoryEditorDlg(app: AppContainer, initial: CategoryEntity?, onDismiss: ()
 @Composable
 fun StockAdjustDlg(app: AppContainer, outletId: String, prod: ProductEntity, cur: OutletStockEntity?, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var qtyTxt by remember { mutableStateOf((cur?.stockQty ?: 0).toString()) }
-    var minTxt by remember { mutableStateOf((cur?.minStock ?: 5).toString()) }
+    var qtyTxt by remember { mutableStateOf((cur?.stockQty ?: 0.0).formatQty()) }
+    var minTxt by remember { mutableStateOf((cur?.minStock ?: 5.0).formatQty()) }
     var note by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -200,15 +224,15 @@ fun StockAdjustDlg(app: AppContainer, outletId: String, prod: ProductEntity, cur
         title = { Text("Stok: ${prod.name}", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                OutlinedTextField(qtyTxt, { qtyTxt = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Jumlah Stok Saat Ini") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card)
-                OutlinedTextField(minTxt, { minTxt = it.filter { c -> c.isDigit() }.take(4) }, label = { Text("Batas Alert Stok Menipis") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card)
+                OutlinedTextField(qtyTxt, { qtyTxt = it.filter { c -> c.isDigit() || c == '.' }.take(8) }, label = { Text("Jumlah Stok Saat Ini (${prod.unit})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = AppRd.card)
+                OutlinedTextField(minTxt, { minTxt = it.filter { c -> c.isDigit() || c == '.' }.take(6) }, label = { Text("Batas Alert Stok Menipis") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = AppRd.card)
                 OutlinedTextField(note, { note = it }, label = { Text("Keterangan (cth: restock pasar)") }, singleLine = true, shape = AppRd.card)
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 scope.launch {
-                    app.stockRepo.adjustStock(SessionManager.businessId, outletId, prod, qtyTxt.toIntOrNull() ?: 0, minTxt.toIntOrNull() ?: 5, note.ifBlank { "Update stok" })
+                    app.stockRepo.adjustStock(SessionManager.businessId, outletId, prod, qtyTxt.toDoubleOrNull() ?: 0.0, minTxt.toDoubleOrNull() ?: 5.0, note.ifBlank { "Update stok" })
                     app.triggerSyncInBackground(); onDismiss()
                 }
             }) { Text("Simpan", fontWeight = FontWeight.Bold) }

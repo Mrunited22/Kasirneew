@@ -38,6 +38,7 @@ fun PosV2Screen(
     controller: PosV2Controller,
     onOpenCart: () -> Unit
 ) {
+    val cfg = BusinessConfigState.current
     val outlets by app.teamRepo.activeOutlets.collectAsState(initial = emptyList())
     val activeOutletId = SessionManager.activeTransactionOutletId(outlets.firstOrNull()?.id.orEmpty())
     val products by app.catalogRepo.products.collectAsState(initial = emptyList())
@@ -82,7 +83,6 @@ fun PosV2Screen(
 
     Box(Modifier.fillMaxSize().background(AppColors.canvas)) {
         Column(Modifier.fillMaxSize()) {
-            // ── Top Bar Putih Bersih ──
             Surface(color = AppColors.card) {
                 Column {
                     Row(
@@ -112,14 +112,16 @@ fun PosV2Screen(
                             ),
                             modifier = Modifier.weight(1f)
                         )
-                        Surface(
-                            onClick = { showScanner = true },
-                            shape = AppRd.card,
-                            color = AppColors.brand,
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.QrCodeScanner, "Scan Barcode", tint = Color.White)
+                        if (cfg.enableBarcodePos) {
+                            Surface(
+                                onClick = { showScanner = true },
+                                shape = AppRd.card,
+                                color = AppColors.brand,
+                                modifier = Modifier.size(52.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.QrCodeScanner, "Scan Barcode", tint = Color.White)
+                                }
                             }
                         }
                     }
@@ -152,62 +154,66 @@ fun PosV2Screen(
                         }
                     }
 
-                    // ── Baris Tipe Order & Meja ──
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = AppSp.md, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(AppSp.xs)
-                    ) {
-                        item {
-                            Surface(
-                                onClick = { showMetaDialog = true },
-                                shape = AppRd.pill,
-                                color = if (controller.tableNumber.isNotBlank() || controller.customerName.isNotBlank()) AppColors.brandSoft else AppColors.cardAlt,
-                                border = BorderStroke(1.dp, AppColors.border)
-                            ) {
-                                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.TableRestaurant, null, Modifier.size(15.dp), tint = AppColors.ink)
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        buildString {
-                                            if (controller.tableNumber.isNotBlank()) append("Meja ${controller.tableNumber}")
-                                            if (controller.customerName.isNotBlank()) {
-                                                if (isNotEmpty()) append(" • ")
-                                                append(controller.customerName)
-                                            }
-                                            if (isEmpty()) append("Meja / Nama")
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = AppColors.ink
-                                    )
+                    if (cfg.enableTables || cfg.enableOrderTypes) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppSp.md, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSp.xs)
+                        ) {
+                            if (cfg.enableTables) {
+                                item {
+                                    Surface(
+                                        onClick = { showMetaDialog = true },
+                                        shape = AppRd.pill,
+                                        color = if (controller.tableNumber.isNotBlank() || controller.customerName.isNotBlank()) AppColors.brandSoft else AppColors.cardAlt,
+                                        border = BorderStroke(1.dp, AppColors.border)
+                                    ) {
+                                        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.TableRestaurant, null, Modifier.size(15.dp), tint = AppColors.ink)
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                buildString {
+                                                    if (controller.tableNumber.isNotBlank()) append("Meja ${controller.tableNumber}")
+                                                    if (controller.customerName.isNotBlank()) {
+                                                        if (isNotEmpty()) append(" • ")
+                                                        append(controller.customerName)
+                                                    }
+                                                    if (isEmpty()) append("Meja / Nama")
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = AppColors.ink
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        items(OrderType.entries) { t ->
-                            val sel = controller.orderType == t.id
-                            Surface(
-                                onClick = { controller.orderType = t.id },
-                                shape = AppRd.pill,
-                                color = if (sel) AppColors.brandSoft else AppColors.card,
-                                border = BorderStroke(1.dp, if (sel) AppColors.brand.copy(alpha = 0.45f) else AppColors.border)
-                            ) {
-                                Text(
-                                    t.label,
-                                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (sel) AppColors.brandDark else AppColors.inkMuted
-                                )
+                            if (cfg.enableOrderTypes) {
+                                items(OrderType.entries) { t ->
+                                    val sel = controller.orderType == t.id
+                                    Surface(
+                                        onClick = { controller.orderType = t.id },
+                                        shape = AppRd.pill,
+                                        color = if (sel) AppColors.brandSoft else AppColors.card,
+                                        border = BorderStroke(1.dp, if (sel) AppColors.brand.copy(alpha = 0.45f) else AppColors.border)
+                                    ) {
+                                        Text(
+                                            t.label,
+                                            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (sel) AppColors.brandDark else AppColors.inkMuted
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // ── Kategori ──
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = AppSp.md, vertical = AppSp.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (bundles.isNotEmpty()) {
+                        if (cfg.enableBundles && bundles.isNotEmpty()) {
                             CleanFilterPill(label = "Menu", selected = !showBundleTab, onClick = { showBundleTab = false })
                             Spacer(Modifier.width(AppSp.xs))
                             CleanFilterPill(label = "Paket (${bundles.size})", selected = showBundleTab, onClick = { showBundleTab = true })
@@ -227,7 +233,6 @@ fun PosV2Screen(
                 }
             }
 
-            // ── Grid Produk / Paket ──
             BoxWithConstraints(Modifier.weight(1f)) {
                 val cols = if (maxWidth >= 600.dp) 3 else 2
                 if (!showBundleTab) {
@@ -242,13 +247,13 @@ fun PosV2Screen(
                         ) {
                             items(filteredProds, key = { it.id }, contentType = { "prod" }) { p ->
                                 val st = stockMap[p.id]
-                                val isAvail = p.available && (st?.available ?: true) && (!p.trackStock || (st?.stockQty ?: 0) > 0)
-                                val inCartQty = qtyByProductId[p.id] ?: 0
+                                val isAvail = p.available && (st?.available ?: true) && (!p.trackStock || (st?.stockQty ?: 0.0) > 0.0)
+                                val inCartQty = qtyByProductId[p.id] ?: 0.0
                                 CleanCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = AppRd.card,
-                                    borderColor = if (inCartQty > 0) AppColors.brand else AppColors.border,
-                                    borderWidth = if (inCartQty > 0) 1.5.dp else 1.dp,
+                                    borderColor = if (inCartQty > 0.0) AppColors.brand else AppColors.border,
+                                    borderWidth = if (inCartQty > 0.0) 1.5.dp else 1.dp,
                                     onClick = if (isAvail) { { controller.addProduct(p, st) } } else null
                                 ) {
                                     Box(Modifier.fillMaxWidth().height(108.dp)) {
@@ -258,14 +263,14 @@ fun PosV2Screen(
                                                 Text("HABIS", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                                             }
                                         } else {
-                                            if (inCartQty > 0) {
+                                            if (inCartQty > 0.0) {
                                                 Surface(
                                                     Modifier.padding(6.dp).align(Alignment.TopStart),
                                                     color = AppColors.brand,
                                                     shape = AppRd.pill
                                                 ) {
                                                     Text(
-                                                        "${inCartQty}x",
+                                                        "${inCartQty.formatQty()}x",
                                                         Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                                         color = Color.White,
                                                         style = MaterialTheme.typography.labelSmall.tabular(),
@@ -274,14 +279,14 @@ fun PosV2Screen(
                                                 }
                                             }
                                             if (p.trackStock) {
-                                                val qty = st?.stockQty ?: 0
+                                                val qty = st?.stockQty ?: 0.0
                                                 Surface(
                                                     Modifier.padding(6.dp).align(Alignment.TopEnd),
-                                                    color = if (qty <= (st?.minStock ?: 5)) AppColors.danger else Color.Black.copy(alpha = 0.65f),
+                                                    color = if (qty <= (st?.minStock ?: 5.0)) AppColors.danger else Color.Black.copy(alpha = 0.65f),
                                                     shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
-                                                        "$qty",
+                                                        qty.formatQty(),
                                                         Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                         color = Color.White,
                                                         style = MaterialTheme.typography.labelSmall.tabular(),
@@ -301,8 +306,9 @@ fun PosV2Screen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Spacer(Modifier.height(4.dp))
+                                        val unitSuffix = if (cfg.enableUnits && p.unit.isNotBlank()) "/${p.unit}" else ""
                                         Text(
-                                            p.sellPrice.toRupiah(),
+                                            "${p.sellPrice.toRupiah()}$unitSuffix",
                                             style = MaterialTheme.typography.bodyMedium.tabular(),
                                             color = AppColors.brand,
                                             fontWeight = FontWeight.Bold
@@ -351,9 +357,8 @@ fun PosV2Screen(
             }
         }
 
-        // ── Floating Cart Bar ──
         if (cart.isNotEmpty()) {
-            val count = cart.sumOf { it.qty }
+            val countStr = cart.sumOf { it.qty }.formatQty()
             Surface(
                 onClick = onOpenCart,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(AppSp.lg),
@@ -364,7 +369,7 @@ fun PosV2Screen(
                 Row(Modifier.padding(horizontal = AppSp.lg, vertical = AppSp.md), verticalAlignment = Alignment.CenterVertically) {
                     Surface(color = Color.White.copy(alpha = 0.22f), shape = RoundedCornerShape(AppRd.sm)) {
                         Text(
-                            "$count item",
+                            "$countStr item",
                             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium.tabular(),
                             fontWeight = FontWeight.Bold,
@@ -504,8 +509,8 @@ private fun QuickAddBarcodeDialog(
                     Switch(checked = trackStock, onCheckedChange = { trackStock = it })
                 }
                 if (trackStock) {
-                    OutlinedTextField(initStockTxt, { initStockTxt = it.filter { c -> c.isDigit() }.take(5) },
-                        label = { Text("Stok Awal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(initStockTxt, { initStockTxt = it.filter { c -> c.isDigit() || c == '.' }.take(7) },
+                        label = { Text("Stok Awal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 }
                 err?.let { Text(it, color = AppColors.danger, style = MaterialTheme.typography.bodySmall) }
             }
@@ -538,8 +543,8 @@ private fun QuickAddBarcodeDialog(
                     app.catalogRepo.saveProduct(prod)
                     var stockObj: OutletStockEntity? = null
                     if (trackStock && activeOutletId.isNotBlank()) {
-                        val qty = (initStockTxt.toIntOrNull() ?: 1).coerceAtLeast(1)
-                        app.stockRepo.adjustStock(SessionManager.businessId, activeOutletId, prod, qty, 5, "Tambah cepat POS", StockMoveType.IN)
+                        val qty = (initStockTxt.toDoubleOrNull() ?: 1.0).coerceAtLeast(1.0)
+                        app.stockRepo.adjustStock(SessionManager.businessId, activeOutletId, prod, qty, 5.0, "Tambah cepat POS", StockMoveType.IN)
                         stockObj = OutletStockEntity(
                             id = OutletStockEntity.key(activeOutletId, prod.id),
                             businessId = SessionManager.businessId,

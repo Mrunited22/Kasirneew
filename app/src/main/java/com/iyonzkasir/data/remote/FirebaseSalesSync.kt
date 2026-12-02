@@ -1,6 +1,8 @@
 package com.iyonzkasir.data.remote
 
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.iyonzkasir.core.BusinessConfig
 import com.iyonzkasir.core.SyncStatus
 import com.iyonzkasir.data.local.*
 import kotlinx.coroutines.tasks.await
@@ -53,7 +55,8 @@ internal fun mapToOrderItemEntity(orderId: String, m: Map<String, Any?>): OrderI
     parentItemId = m["parentItemId"] as? String ?: "", name = m["name"] as? String ?: "",
     unitPrice = (m["unitPrice"] as? Number)?.toLong() ?: 0L,
     unitCostHpp = (m["unitCostHpp"] as? Number)?.toLong() ?: 0L,
-    qty = (m["qty"] as? Number)?.toInt() ?: 1,
+    qty = (m["qty"] as? Number)?.toDouble() ?: 1.0,
+    unit = m["unit"] as? String ?: "",
     lineTotal = (m["lineTotal"] as? Number)?.toLong() ?: 0L,
     note = m["note"] as? String ?: "", picksJson = m["picksJson"] as? String ?: ""
 )
@@ -73,6 +76,13 @@ class FirebaseCloudGateway : CloudSyncGateway {
     override fun logout() = FbRefs.auth.signOut()
     override suspend fun pullBusinessSnapshot(businessId: String, sinceDays: Int) = catalog.pullSnapshot(businessId, sinceDays)
 
+    override suspend fun pushBusinessConfig(businessId: String, config: BusinessConfig) {
+        FbRefs.biz(businessId).set(
+            mapOf("businessConfig" to config.toFirestoreMap()),
+            SetOptions.merge()
+        ).await()
+    }
+
     override suspend fun pushOutlets(businessId: String, items: List<OutletEntity>) {
         val col = FbRefs.biz(businessId).collection("outlets")
         items.forEach { o ->
@@ -80,6 +90,17 @@ class FirebaseCloudGateway : CloudSyncGateway {
                 "name" to o.name, "address" to o.address, "phoneWa" to o.phoneWa,
                 "footerReceipt" to o.footerReceipt, "isMain" to o.isMain,
                 "active" to o.active, "updatedAt" to o.updatedAt
+            )).await()
+        }
+    }
+
+    override suspend fun pushTables(businessId: String, items: List<StoreTableEntity>) {
+        val col = FbRefs.biz(businessId).collection("tables")
+        items.forEach { t ->
+            col.document(t.id).set(mapOf(
+                "outletId" to t.outletId, "name" to t.name, "area" to t.area,
+                "capacity" to t.capacity, "sortOrder" to t.sortOrder, "active" to t.active,
+                "updatedAt" to t.updatedAt, "deletedAt" to t.deletedAt
             )).await()
         }
     }
@@ -113,6 +134,7 @@ class FirebaseCloudGateway : CloudSyncGateway {
             "sellPrice" to item.sellPrice, "costPrice" to item.costPrice, "barcode" to item.barcode,
             "remotePhotoUrl" to item.remotePhotoUrl, "photoHash" to item.photoHash,
             "available" to item.available, "trackStock" to item.trackStock,
+            "unit" to item.unit, "wholesaleMinQty" to item.wholesaleMinQty, "wholesalePrice" to item.wholesalePrice,
             "updatedAt" to item.updatedAt, "deletedAt" to item.deletedAt
         )).await()
     }
@@ -148,6 +170,7 @@ class FirebaseCloudGateway : CloudSyncGateway {
             "updatedAt" to bundle.updatedAt, "deletedAt" to bundle.deletedAt
         )).await()
     }
+
     override suspend fun pushOrders(businessId: String, orders: List<OrderEntity>, itemsByOrder: Map<String, List<OrderItemEntity>>) {
         val col = FbRefs.biz(businessId).collection("orders")
         orders.forEach { o ->
@@ -155,7 +178,7 @@ class FirebaseCloudGateway : CloudSyncGateway {
                 mapOf("id" to it.id, "productId" to it.productId, "bundleId" to it.bundleId,
                     "isBundleHeader" to it.isBundleHeader, "isBundleComponent" to it.isBundleComponent,
                     "parentItemId" to it.parentItemId, "name" to it.name, "unitPrice" to it.unitPrice,
-                    "unitCostHpp" to it.unitCostHpp, "qty" to it.qty, "lineTotal" to it.lineTotal,
+                    "unitCostHpp" to it.unitCostHpp, "qty" to it.qty, "unit" to it.unit, "lineTotal" to it.lineTotal,
                     "note" to it.note, "picksJson" to it.picksJson)
             }
             col.document(o.id).set(mapOf(
@@ -286,7 +309,8 @@ class FirebaseCloudGateway : CloudSyncGateway {
                             put("menuId", m["menuId"] ?: "")
                             put("nama", m["nama"] ?: "")
                             put("harga", (m["harga"] as? Number)?.toLong() ?: 0L)
-                            put("qty", (m["qty"] as? Number)?.toInt() ?: 1)
+                            put("qty", (m["qty"] as? Number)?.toDouble() ?: 1.0)
+                            put("unit", m["unit"] ?: "")
                             put("totalPrice", (m["totalPrice"] as? Number)?.toLong() ?: 0L)
                             put("isBundle", m["isBundle"] as? Boolean ?: false)
                         })
@@ -342,6 +366,16 @@ class FirebaseCloudGateway : CloudSyncGateway {
                 )
             }
             onStaffUpdate(list)
+        }
+        return object : CloudListenerHandle { override fun remove() = reg.remove() }
+    }
+
+    override fun listenBusinessConfig(businessId: String, onUpdate: (BusinessConfig) -> Unit): CloudListenerHandle {
+        val reg = FbRefs.biz(businessId).addSnapshotListener { snap, _ ->
+            if (snap == null || !snap.exists()) return@addSnapshotListener
+            @Suppress("UNCHECKED_CAST")
+            val cfg = BusinessConfig.fromFirestoreMap(snap.get("businessConfig") as? Map<String, Any?>)
+            if (cfg != null) onUpdate(cfg)
         }
         return object : CloudListenerHandle { override fun remove() = reg.remove() }
     }

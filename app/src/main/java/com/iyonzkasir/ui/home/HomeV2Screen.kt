@@ -39,6 +39,7 @@ fun HomeV2Screen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val user by SessionManager.userState
+    val cfg = BusinessConfigState.current
     val viewingOutlet by SessionManager.viewingOutletIdState
     val isSyncing by app.isSyncing.collectAsState()
 
@@ -63,7 +64,6 @@ fun HomeV2Screen(
             contentPadding = PaddingValues(start = AppSp.lg, end = AppSp.lg, top = AppSp.lg, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(AppSp.md)
         ) {
-            // ── Header Minimalis ──
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -116,7 +116,6 @@ fun HomeV2Screen(
                 }
             }
 
-            // ── Filter Cabang (khusus multi-cabang) ──
             if ((user?.outletId == "ALL" || user?.isOwner == true) && outlets.size > 1) {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
@@ -138,7 +137,6 @@ fun HomeV2Screen(
                 }
             }
 
-            // ── Kartu Ringkasan Hari Ini ──
             item {
                 CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
                     Column(Modifier.padding(AppSp.lg)) {
@@ -186,7 +184,6 @@ fun HomeV2Screen(
                 }
             }
 
-            // ── Notifikasi Pesanan Web ──
             if (pendingWeb > 0 && SessionManager.can(AppAccess.WEB_ORDERS)) {
                 item {
                     CleanCard(
@@ -211,7 +208,6 @@ fun HomeV2Screen(
                 }
             }
 
-            // ── Akses Cepat ──
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                     Text(
@@ -224,10 +220,10 @@ fun HomeV2Screen(
                         if (SessionManager.can(AppAccess.EXPENSE)) {
                             QuickActionTile("Belanja", Icons.Default.Payments, Modifier.weight(1f), onOpenExpense)
                         }
-                        if (SessionManager.can(AppAccess.KITCHEN)) {
-                            QuickActionTile("Dapur", Icons.Default.SoupKitchen, Modifier.weight(1f), onOpenKitchen)
+                        if (cfg.enableProcessBoard && SessionManager.can(AppAccess.KITCHEN)) {
+                            QuickActionTile(cfg.processLabels().tabLabel, Icons.Default.SoupKitchen, Modifier.weight(1f), onOpenKitchen)
                         }
-                        if (SessionManager.can(AppAccess.KASBON)) {
+                        if ((cfg.enableKasbon || cfg.enableMembersPoints) && SessionManager.can(AppAccess.KASBON)) {
                             QuickActionTile("Kasbon", Icons.Default.AccountBalanceWallet, Modifier.weight(1f), onOpenKasbon)
                         }
                         if (SessionManager.can(AppAccess.WEB_ORDERS)) {
@@ -237,7 +233,6 @@ fun HomeV2Screen(
                 }
             }
 
-            // ── Performa Cabang ──
             if (activeFilterOutlet == "ALL" && outletPerf.size > 1) {
                 item {
                     CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
@@ -278,7 +273,6 @@ fun HomeV2Screen(
             }
         }
 
-        // ── Primary Bottom CTA ──
         if (SessionManager.can(AppAccess.POS)) {
             Surface(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),

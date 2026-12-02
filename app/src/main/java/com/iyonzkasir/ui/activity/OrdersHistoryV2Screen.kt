@@ -135,9 +135,9 @@ private fun OrderDetailModal(app: AppContainer, order: OrderEntity, onDismiss: (
                 if (order.voidReason.isNotBlank()) Text("${order.status}: ${order.voidReason} (${order.voidBy})", color = AppColors.danger, style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider(thickness = 1.dp, color = AppColors.border)
                 items.forEach { it ->
-                    if (it.isBundleComponent) Text("  - ${it.name} x${it.qty}", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
+                    if (it.isBundleComponent) Text("  - ${it.name} x${it.qty.formatQty()}", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
                     else Row {
-                        Text("${it.qty}x ${it.name}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = AppColors.ink)
+                        Text("${it.qty.formatQty()}x ${it.name}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = AppColors.ink)
                         Text(it.lineTotal.toRupiah(), style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.ink)
                     }
                 }

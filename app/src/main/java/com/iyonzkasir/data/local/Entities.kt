@@ -20,6 +20,25 @@ data class OutletEntity(
     val syncStatus: String = SyncStatus.PENDING.id
 )
 
+// ═══════ DAFTAR MEJA PER CABANG ═══════
+@Entity(
+    tableName = "store_tables",
+    indices = [Index(value = ["outletId"])]
+)
+data class StoreTableEntity(
+    @PrimaryKey val id: String = newUuid(),
+    val businessId: String = "",
+    val outletId: String = "",
+    val name: String = "",
+    val area: String = "Utama",
+    val capacity: Int = 4,
+    val sortOrder: Int = 0,
+    val active: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+    val syncStatus: String = SyncStatus.PENDING.id
+)
+
 // ═══════ KARYAWAN / STAFF (100% CUSTOM ACCESS) ═══════
 @Entity(tableName = "staff")
 data class StaffEntity(
@@ -30,8 +49,8 @@ data class StaffEntity(
     val pinHash: String = "",
     val pinSalt: String = "",
     val isOwner: Boolean = false,
-    val outletId: String = "ALL",          // "ALL" atau outlet.id spesifik
-    val accessKeys: String = "",           // comma-separated AppAccess.key
+    val outletId: String = "ALL",
+    val accessKeys: String = "",
     val active: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
@@ -82,6 +101,9 @@ data class ProductEntity(
     val photoHash: String = "",
     val available: Boolean = true,
     val trackStock: Boolean = false,
+    val unit: String = "pcs",
+    val wholesaleMinQty: Int = 0,
+    val wholesalePrice: Long = 0L,
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
     val syncStatus: String = SyncStatus.PENDING.id
@@ -93,13 +115,13 @@ data class ProductEntity(
     indices = [Index(value = ["outletId", "productId"], unique = true)]
 )
 data class OutletStockEntity(
-    @PrimaryKey val id: String,            // "${outletId}_${productId}"
+    @PrimaryKey val id: String,
     val businessId: String = "",
     val outletId: String = "",
     val productId: String = "",
     val available: Boolean = true,
-    val stockQty: Int = 0,
-    val minStock: Int = 5,
+    val stockQty: Double = 0.0,
+    val minStock: Double = 5.0,
     val updatedAt: Long = System.currentTimeMillis(),
     val syncStatus: String = SyncStatus.PENDING.id
 ) {
@@ -116,9 +138,9 @@ data class StockMovementEntity(
     val productId: String = "",
     val productName: String = "",
     val moveType: String = StockMoveType.OPNAME.id,
-    val delta: Int = 0,
-    val beforeQty: Int = 0,
-    val afterQty: Int = 0,
+    val delta: Double = 0.0,
+    val beforeQty: Double = 0.0,
+    val afterQty: Double = 0.0,
     val note: String = "",
     val orderId: String = "",
     val staffId: String = "",
@@ -176,7 +198,7 @@ data class BundleOptionEntity(
     val sortOrder: Int = 0
 )
 
-// ═══════ TRANSAKSI / ORDER & DAPUR ═══════
+// ═══════ TRANSAKSI / ORDER & DAPUR / PROSES ═══════
 @Entity(
     tableName = "orders",
     indices = [
@@ -199,7 +221,7 @@ data class OrderEntity(
     val memberId: String = "",
     val memberName: String = "",
     val subtotal: Long = 0L,
-    val discountType: String = "NONE",     // NONE, NOMINAL, PERCENT
+    val discountType: String = "NONE",
     val discountValue: Long = 0L,
     val discountAmount: Long = 0L,
     val voucherCode: String = "",
@@ -215,7 +237,7 @@ data class OrderEntity(
     val changeAmount: Long = 0L,
     val status: String = OrderStatus.PAID.id,
     val kitchenStatus: String = KitchenStatus.WAITING.id,
-    val source: String = "POS",            // POS | WEB
+    val source: String = "POS",
     val webOrderId: String = "",
     val shiftId: String = "",
     val staffId: String = "",
@@ -244,7 +266,8 @@ data class OrderItemEntity(
     val name: String = "",
     val unitPrice: Long = 0L,
     val unitCostHpp: Long = 0L,
-    val qty: Int = 1,
+    val qty: Double = 1.0,
+    val unit: String = "",
     val lineTotal: Long = 0L,
     val note: String = "",
     val picksJson: String = ""
@@ -341,7 +364,7 @@ data class MemberTxEntity(
     val outletId: String = "",
     val memberId: String = "",
     val orderId: String = "",
-    val txType: String = "POIN_EARN",      // POIN_EARN, POIN_REDEEM, KASBON_ADD, KASBON_PAY, VOID_REVERT
+    val txType: String = "POIN_EARN",
     val pointsDelta: Int = 0,
     val debtDelta: Long = 0L,
     val pointsAfter: Int = 0,
@@ -357,7 +380,7 @@ data class VoucherEntity(
     @PrimaryKey val code: String,
     val businessId: String = "",
     val name: String = "",
-    val discountType: String = "NOMINAL",  // NOMINAL | PERCENT
+    val discountType: String = "NOMINAL",
     val value: Long = 0L,
     val minSpend: Long = 0L,
     val maxDiscount: Long = 0L,
@@ -431,7 +454,7 @@ data class OutletPerformanceRow(
 data class ProductProfitRow(
     val itemKey: String,
     val name: String,
-    val totalQty: Int,
+    val totalQty: Double,
     val totalGrossSales: Long,
     val totalHpp: Long
 ) {
@@ -442,7 +465,7 @@ data class ProductProfitRow(
 data class TopProductRow(
     val itemKey: String,
     val name: String,
-    val totalQty: Int,
+    val totalQty: Double,
     val totalGrossSales: Long
 )
 

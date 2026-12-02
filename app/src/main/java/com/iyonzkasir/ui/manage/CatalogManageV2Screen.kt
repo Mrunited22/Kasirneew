@@ -29,6 +29,7 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
     val products by app.catalogRepo.products.collectAsState(initial = emptyList())
     val categories by app.catalogRepo.categories.collectAsState(initial = emptyList())
     val outlets by app.teamRepo.activeOutlets.collectAsState(initial = emptyList())
+    val cfg = BusinessConfigState.current
 
     var selectedOutletId by remember { mutableStateOf("") }
     LaunchedEffect(outlets) {
@@ -146,8 +147,15 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
                                     Spacer(Modifier.width(AppSp.md))
                                     Column(Modifier.weight(1f)) {
                                         Text(p.name, fontWeight = FontWeight.Bold, color = AppColors.ink)
-                                        Text("${p.categoryName} • ${p.sellPrice.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.brand)
-                                        if (p.trackStock) Text("Stok cabang ini: ${stockMap[p.id]?.stockQty ?: 0}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.inkMuted)
+                                        val unitLabel = if (cfg.enableUnits && p.unit.isNotBlank()) " /${p.unit}" else ""
+                                        Text("${p.categoryName} • ${p.sellPrice.toRupiah()}$unitLabel", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.brand)
+                                        if (cfg.enableWholesalePrice && p.wholesaleMinQty > 0 && p.wholesalePrice > 0L) {
+                                            Text("Grosir ≥${p.wholesaleMinQty}: ${p.wholesalePrice.toRupiah()}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.success)
+                                        }
+                                        if (p.trackStock) {
+                                            val stQty = stockMap[p.id]?.stockQty ?: 0.0
+                                            Text("Stok cabang ini: ${stQty.formatQty()} ${p.unit}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.inkMuted)
+                                        }
                                     }
                                     Switch(checked = p.available, onCheckedChange = { v -> scope.launch { app.catalogRepo.setProductAvailable(p.id, v); app.triggerSyncInBackground() } })
                                     if (canDelete) IconButton(onClick = { scope.launch { app.catalogRepo.deleteProduct(p); app.triggerSyncInBackground() } }) {
@@ -178,19 +186,20 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
                     else LazyColumn(contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, bottom = AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                         items(tracked, key = { it.id }) { p ->
                             val st = stockMap[p.id]
-                            val qty = st?.stockQty ?: 0
-                            val isLow = qty <= (st?.minStock ?: 5)
+                            val qty = st?.stockQty ?: 0.0
+                            val min = st?.minStock ?: 5.0
+                            val isLow = qty <= min
                             CleanCard(Modifier.fillMaxWidth(), onClick = { stockTarget = p }) {
                                 Row(Modifier.padding(AppSp.md), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(p.name, fontWeight = FontWeight.Bold, color = AppColors.ink)
                                         Text(
-                                            if (isLow) "Stok menipis (min ${st?.minStock ?: 5})" else "Stok aman",
+                                            if (isLow) "Stok menipis (min ${min.formatQty()})" else "Stok aman",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (isLow) AppColors.danger else AppColors.success
                                         )
                                     }
-                                    Text("$qty pcs", style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.Bold, color = if (isLow) AppColors.danger else AppColors.brand)
+                                    Text("${qty.formatQty()} ${p.unit}", style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.Bold, color = if (isLow) AppColors.danger else AppColors.brand)
                                 }
                             }
                         }

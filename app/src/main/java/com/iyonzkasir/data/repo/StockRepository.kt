@@ -12,8 +12,8 @@ class StockRepository(
     fun observeMovements(outletId: String): Flow<List<StockMovementEntity>> = stockDao.observeMovements(outletId)
     fun observeProductMovements(productId: String, outletId: String) = stockDao.observeMovementsForProduct(productId, outletId)
 
-    suspend fun getStockQty(outletId: String, productId: String): Int =
-        stockDao.getStock(outletId, productId)?.stockQty ?: 0
+    suspend fun getStockQty(outletId: String, productId: String): Double =
+        stockDao.getStock(outletId, productId)?.stockQty ?: 0.0
 
     suspend fun setOutletAvailable(businessId: String, outletId: String, productId: String, available: Boolean) {
         val cur = stockDao.getStock(outletId, productId) ?: OutletStockEntity(
@@ -25,16 +25,16 @@ class StockRepository(
 
     suspend fun adjustStock(
         businessId: String, outletId: String, product: ProductEntity,
-        newQty: Int, minStock: Int, note: String, moveType: StockMoveType = StockMoveType.OPNAME
+        newQty: Double, minStock: Double, note: String, moveType: StockMoveType = StockMoveType.OPNAME
     ) {
         val cur = stockDao.getStock(outletId, product.id)
-        val before = cur?.stockQty ?: 0
-        val after = newQty.coerceAtLeast(0)
+        val before = cur?.stockQty ?: 0.0
+        val after = newQty.coerceAtLeast(0.0)
         val now = System.currentTimeMillis()
         stockDao.upsertStock(OutletStockEntity(
             id = OutletStockEntity.key(outletId, product.id), businessId = businessId,
             outletId = outletId, productId = product.id, available = cur?.available ?: true,
-            stockQty = after, minStock = minStock.coerceAtLeast(0),
+            stockQty = after, minStock = minStock.coerceAtLeast(0.0),
             updatedAt = now, syncStatus = SyncStatus.PENDING.id
         ))
         val u = SessionManager.currentUser
@@ -45,25 +45,25 @@ class StockRepository(
         ))
         auditDao.insert(AuditEntryEntity(
             businessId = businessId, outletId = outletId, staffId = u?.id ?: "", staffName = u?.name ?: "",
-            action = "STOCK_ADJUST", targetId = product.id, detail = "${product.name}: $before -> $after ($note)"
+            action = "STOCK_ADJUST", targetId = product.id, detail = "${product.name}: ${before.formatQty()} -> ${after.formatQty()} ($note)"
         ))
     }
 
-    suspend fun addStock(businessId: String, outletId: String, product: ProductEntity, addQty: Int, note: String) {
-        if (addQty <= 0) return
+    suspend fun addStock(businessId: String, outletId: String, product: ProductEntity, addQty: Double, note: String) {
+        if (addQty <= 0.0) return
         val cur = stockDao.getStock(outletId, product.id)
-        adjustStock(businessId, outletId, product, (cur?.stockQty ?: 0) + addQty, cur?.minStock ?: 5, note.ifBlank { "Tambah stok" }, StockMoveType.IN)
+        adjustStock(businessId, outletId, product, (cur?.stockQty ?: 0.0) + addQty, cur?.minStock ?: 5.0, note.ifBlank { "Tambah stok" }, StockMoveType.IN)
     }
 
-    suspend fun deductForSale(businessId: String, outletId: String, productId: String, productName: String, qty: Int, orderId: String) {
-        if (qty <= 0 || productId.isBlank()) return
+    suspend fun deductForSale(businessId: String, outletId: String, productId: String, productName: String, qty: Double, orderId: String) {
+        if (qty <= 0.0 || productId.isBlank()) return
         val cur = stockDao.getStock(outletId, productId)
-        val before = cur?.stockQty ?: 0
-        val after = (before - qty).coerceAtLeast(0)
+        val before = cur?.stockQty ?: 0.0
+        val after = (before - qty).coerceAtLeast(0.0)
         val now = System.currentTimeMillis()
         stockDao.upsertStock(OutletStockEntity(
             id = OutletStockEntity.key(outletId, productId), businessId = businessId, outletId = outletId, productId = productId,
-            available = cur?.available ?: true, stockQty = after, minStock = cur?.minStock ?: 5,
+            available = cur?.available ?: true, stockQty = after, minStock = cur?.minStock ?: 5.0,
             updatedAt = now, syncStatus = SyncStatus.PENDING.id
         ))
         val u = SessionManager.currentUser
@@ -74,15 +74,15 @@ class StockRepository(
         ))
     }
 
-    suspend fun returnForVoid(businessId: String, outletId: String, productId: String, productName: String, qty: Int, orderId: String, reason: String) {
-        if (qty <= 0 || productId.isBlank()) return
+    suspend fun returnForVoid(businessId: String, outletId: String, productId: String, productName: String, qty: Double, orderId: String, reason: String) {
+        if (qty <= 0.0 || productId.isBlank()) return
         val cur = stockDao.getStock(outletId, productId)
-        val before = cur?.stockQty ?: 0
+        val before = cur?.stockQty ?: 0.0
         val after = before + qty
         val now = System.currentTimeMillis()
         stockDao.upsertStock(OutletStockEntity(
             id = OutletStockEntity.key(outletId, productId), businessId = businessId, outletId = outletId, productId = productId,
-            available = cur?.available ?: true, stockQty = after, minStock = cur?.minStock ?: 5,
+            available = cur?.available ?: true, stockQty = after, minStock = cur?.minStock ?: 5.0,
             updatedAt = now, syncStatus = SyncStatus.PENDING.id
         ))
         val u = SessionManager.currentUser

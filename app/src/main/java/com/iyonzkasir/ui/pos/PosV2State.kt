@@ -23,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToLong
 
 data class CartPick(
     val optionId: String, val groupId: String, val groupName: String,
@@ -31,14 +32,41 @@ data class CartPick(
 )
 
 data class CartItem(
-    val key: String, val product: ProductEntity? = null, val qty: Int = 1, val note: String = "",
-    val bundle: BundleEntity? = null, val picks: List<CartPick> = emptyList(), val extraUnitPrice: Long = 0L
+    val key: String,
+    val product: ProductEntity? = null,
+    val qty: Double = 1.0,
+    val note: String = "",
+    val bundle: BundleEntity? = null,
+    val picks: List<CartPick> = emptyList(),
+    val extraUnitPrice: Long = 0L,
+    val manualUnitPrice: Long? = null,
+    val customName: String = ""
 ) {
     val isBundle: Boolean get() = bundle != null
-    val name: String get() = bundle?.name ?: product?.name ?: ""
-    val unitPrice: Long get() = if (isBundle) (bundle!!.bundlePrice + extraUnitPrice) else (product?.sellPrice ?: 0L)
-    val unitCostHpp: Long get() = if (isBundle) picks.sumOf { it.costPrice * it.qty } else (product?.costPrice ?: 0L)
-    val lineTotal: Long get() = unitPrice * qty
+    val isCustomAmount: Boolean get() = product == null && bundle == null && customName.isNotBlank()
+    val name: String get() = bundle?.name ?: product?.name ?: customName
+    val unit: String get() = product?.unit?.ifBlank { "pcs" } ?: "pcs"
+    val isWholesaleApplied: Boolean
+        get() {
+            val p = product ?: return false
+            val cfg = BusinessConfigState.current
+            return manualUnitPrice == null &&
+                cfg.enableWholesalePrice &&
+                p.wholesaleMinQty > 0 &&
+                p.wholesalePrice > 0L &&
+                qty >= p.wholesaleMinQty.toDouble()
+        }
+    val unitPrice: Long
+        get() = when {
+            manualUnitPrice != null -> manualUnitPrice
+            isBundle -> bundle!!.bundlePrice + extraUnitPrice
+            isWholesaleApplied -> product!!.wholesalePrice
+            else -> product?.sellPrice ?: 0L
+        }
+    val unitCostHpp: Long
+        get() = if (isBundle) picks.sumOf { it.costPrice * it.qty } else (product?.costPrice ?: 0L)
+    val lineTotal: Long
+        get() = (unitPrice * qty).roundToLong()
 }
 
 private val photoExistsCache = ConcurrentHashMap<String, Boolean>()
@@ -121,13 +149,19 @@ class PosV2Controller(private val app: AppContainer) {
         }
     }
 
-    fun calcDiscount(sub: Long): Long = when (discountType) {
-        "NOMINAL" -> discountValue.coerceIn(0L, sub)
-        "PERCENT" -> (sub * discountValue.coerceIn(0L, 100L)) / 100L
-        else -> 0L
+    fun calcDiscount(sub: Long): Long {
+        if (!BusinessConfigState.current.enableDiscountVoucher) return 0L
+        return when (discountType) {
+            "NOMINAL" -> discountValue.coerceIn(0L, sub)
+            "PERCENT" -> (sub * discountValue.coerceIn(0L, 100L)) / 100L
+            else -> 0L
+        }
     }
 
-    fun calcTax(taxable: Long): Long = (taxable * taxPercent.coerceIn(0, 100)) / 100L
+    fun calcTax(taxable: Long): Long {
+        if (!BusinessConfigState.current.enableTax) return 0L
+        return (taxable * taxPercent.coerceIn(0, 100)) / 100L
+    }
 
     fun calcTotal(sub: Long): Long {
         val afterDisc = (sub - calcDiscount(sub) - voucherAmount - LoyaltyRules.pointsToRupiah(pointsToRedeem)).coerceAtLeast(0L)
@@ -140,18 +174,51 @@ class PosV2Controller(private val app: AppContainer) {
         val key = "P:${p.id}|$note"
         val curInCart = _cart.value.values.filter { !it.isBundle && it.product?.id == p.id }.sumOf { it.qty }
         if (p.trackStock) {
-            val maxQty = stock?.stockQty ?: 0
-            if (curInCart >= maxQty) {
-                barcodeNotice = "Stok ${p.name} hanya tersisa $maxQty"
+            val maxQty = stock?.stockQty ?: 0.0
+            if (curInCart + 1.0 > maxQty + 0.0001) {
+                barcodeNotice = "Stok ${p.name} hanya tersisa ${maxQty.formatQty()} ${p.unit}"
                 if (soundEnabled) AppSound.playError(); return
             }
         }
         _cart.update { map ->
             val old = map[key]
-            if (old == null) map + (key to CartItem(key = key, product = p, qty = 1, note = note))
-            else map + (key to old.copy(qty = old.qty + 1))
+            if (old == null) map + (key to CartItem(key = key, product = p, qty = 1.0, note = note))
+            else map + (key to old.copy(qty = old.qty + 1.0))
         }
         if (soundEnabled) AppSound.playClick()
+    }
+
+    fun addCustomAmount(title: String, price: Long) {
+        if (price <= 0L) return
+        val clean = title.trim().ifBlank { "Item Tambahan" }
+        val key = "C:${newUuid()}"
+        _cart.update { map ->
+            map + (key to CartItem(key = key, qty = 1.0, manualUnitPrice = price, customName = clean))
+        }
+        if (soundEnabled) AppSound.playClick()
+    }
+
+    fun setQty(key: String, newQty: Double, stock: OutletStockEntity? = null) {
+        if (newQty <= 0.0) {
+            remove(key)
+            return
+        }
+        val item = _cart.value[key] ?: return
+        val p = item.product
+        if (p != null && p.trackStock && stock != null) {
+            val otherCart = _cart.value.values.filter { it.key != key && it.product?.id == p.id }.sumOf { it.qty }
+            if (otherCart + newQty > stock.stockQty + 0.0001) {
+                barcodeNotice = "Stok ${p.name} hanya tersisa ${stock.stockQty.formatQty()} ${p.unit}"
+                if (soundEnabled) AppSound.playError()
+                return
+            }
+        }
+        _cart.update { map -> map + (key to item.copy(qty = newQty)) }
+    }
+
+    fun updateManualPrice(key: String, newPrice: Long) {
+        val item = _cart.value[key] ?: return
+        _cart.update { map -> map + (key to item.copy(manualUnitPrice = newPrice.coerceAtLeast(0L))) }
     }
 
     fun addBundle(b: BundleEntity, picks: List<CartPick>) {
@@ -161,15 +228,15 @@ class PosV2Controller(private val app: AppContainer) {
         val extra = picks.sumOf { it.extraPrice * it.qty }
         _cart.update { map ->
             val old = map[key]
-            if (old == null) map + (key to CartItem(key = key, bundle = b, picks = picks, extraUnitPrice = extra, qty = 1))
-            else map + (key to old.copy(qty = old.qty + 1))
+            if (old == null) map + (key to CartItem(key = key, bundle = b, picks = picks, extraUnitPrice = extra, qty = 1.0))
+            else map + (key to old.copy(qty = old.qty + 1.0))
         }
         if (soundEnabled) AppSound.playClick()
     }
 
     fun decrease(key: String) = _cart.update { map ->
         val old = map[key] ?: return@update map
-        if (old.qty <= 1) map - key else map + (key to old.copy(qty = old.qty - 1))
+        if (old.qty <= 1.0) map - key else map + (key to old.copy(qty = old.qty - 1.0))
     }
 
     fun remove(key: String) { _cart.update { it - key } }
@@ -262,12 +329,17 @@ class PosV2Controller(private val app: AppContainer) {
                     val fixedBundle = b.copy(bundlePrice = (it.unitPrice - extra).coerceAtLeast(0L))
                     val key = "B:${fixedBundle.id}:${it.id}"
                     map[key] = CartItem(key = key, bundle = fixedBundle, picks = picks, extraUnitPrice = extra, qty = it.qty)
+                } else if (it.productId.isBlank()) {
+                    val key = "C:${it.id}"
+                    map[key] = CartItem(key = key, qty = it.qty, manualUnitPrice = it.unitPrice, customName = it.name, note = it.note)
                 } else {
                     val prod = app.catalogRepo.getProduct(it.productId) ?: ProductEntity(
-                        id = it.productId, name = it.name, sellPrice = it.unitPrice, costPrice = it.unitCostHpp
+                        id = it.productId, name = it.name, sellPrice = it.unitPrice, costPrice = it.unitCostHpp,
+                        unit = it.unit.ifBlank { "pcs" }
                     )
                     val key = "P:${prod.id}|${it.note}"
-                    map[key] = CartItem(key = key, product = prod, qty = it.qty, note = it.note)
+                    val manual = if (it.unitPrice != prod.sellPrice) it.unitPrice else null
+                    map[key] = CartItem(key = key, product = prod, qty = it.qty, note = it.note, manualUnitPrice = manual)
                 }
             }
             _cart.value = map
@@ -281,6 +353,7 @@ class PosV2Controller(private val app: AppContainer) {
         val lines = cart.value
         if (lines.isEmpty()) return
         scope.launch {
+            val cfg = BusinessConfigState.current
             val sub = lines.sumOf { it.lineTotal }
             val disc = calcDiscount(sub)
             val ptsRp = LoyaltyRules.pointsToRupiah(pointsToRedeem)
@@ -289,7 +362,7 @@ class PosV2Controller(private val app: AppContainer) {
             val total = taxable + taxAmt
             val orderId = editingOrderId ?: newUuid()
             val queueNo = if (editingQueueNumber > 0) editingQueueNumber
-            else if (app.prefRepo.isQueueEnabled()) app.orderRepo.nextQueueNumber(outletId)
+            else if (cfg.enableQueueNumber || app.prefRepo.isQueueEnabled()) app.orderRepo.nextQueueNumber(outletId)
             else 0
             val u = SessionManager.currentUser
             val shiftId = if (!isOpenBill) app.shiftRepo.getActive(outletId)?.id.orEmpty() else ""
@@ -301,43 +374,45 @@ class PosV2Controller(private val app: AppContainer) {
                     orderItems += OrderItemEntity(
                         id = hdrId, orderId = orderId, bundleId = line.bundle!!.id,
                         isBundleHeader = true, name = line.name, unitPrice = line.unitPrice,
-                        unitCostHpp = line.unitCostHpp, qty = line.qty, lineTotal = line.lineTotal,
-                        picksJson = encodePicks(line.picks)
+                        unitCostHpp = line.unitCostHpp, qty = line.qty, unit = "paket",
+                        lineTotal = line.lineTotal, picksJson = encodePicks(line.picks)
                     )
                     line.picks.forEach { pk ->
                         orderItems += OrderItemEntity(
                             id = newUuid(), orderId = orderId, productId = pk.productId,
                             bundleId = line.bundle.id, isBundleComponent = true, parentItemId = hdrId,
                             name = pk.productName, unitPrice = 0L, unitCostHpp = pk.costPrice,
-                            qty = pk.qty * line.qty, lineTotal = 0L
+                            qty = pk.qty * line.qty, unit = "pcs", lineTotal = 0L
                         )
                     }
                 } else {
-                    val p = line.product!!
+                    val p = line.product
                     orderItems += OrderItemEntity(
-                        id = newUuid(), orderId = orderId, productId = p.id,
-                        name = p.name, unitPrice = line.unitPrice, unitCostHpp = line.unitCostHpp,
-                        qty = line.qty, lineTotal = line.lineTotal, note = line.note
+                        id = newUuid(), orderId = orderId, productId = p?.id ?: "",
+                        name = line.name, unitPrice = line.unitPrice, unitCostHpp = line.unitCostHpp,
+                        qty = line.qty, unit = line.unit, lineTotal = line.lineTotal, note = line.note
                     )
                 }
             }
 
-            val earnedPts = if (!isOpenBill && selectedMember != null) LoyaltyRules.earnedPoints(total) else 0
+            val earnedPts = if (!isOpenBill && cfg.enableMembersPoints && selectedMember != null) LoyaltyRules.earnedPoints(total) else 0
             val finalPaid = if (isOpenBill) 0L else if (paymentMethod == PaymentMethod.CASH.id) paidAmount else total
-            val kStatus = editingKitchenStatus?.takeIf { it.isNotBlank() && it != KitchenStatus.NONE.id }
-                ?: KitchenStatus.WAITING.id
+            val kStatus = if (!cfg.enableProcessBoard) KitchenStatus.NONE.id
+            else editingKitchenStatus?.takeIf { it.isNotBlank() && it != KitchenStatus.NONE.id } ?: KitchenStatus.WAITING.id
 
             val order = OrderEntity(
                 id = orderId, receiptCode = editingReceiptCode, businessId = SessionManager.businessId,
                 outletId = outletId, outletName = outletName, timestamp = System.currentTimeMillis(),
-                orderType = orderType, tableNumber = tableNumber, queueNumber = queueNo,
+                orderType = if (cfg.enableOrderTypes) orderType else OrderType.TAKE_AWAY.id,
+                tableNumber = if (cfg.enableTables) tableNumber else "",
+                queueNumber = queueNo,
                 customerName = customerName.ifBlank { selectedMember?.name ?: "" },
                 memberId = selectedMember?.id ?: "", memberName = selectedMember?.name ?: "",
                 subtotal = sub, discountType = discountType, discountValue = discountValue, discountAmount = disc,
                 voucherCode = voucherCode, voucherAmount = voucherAmount,
                 pointsRedeemed = pointsToRedeem, pointsDiscountAmount = ptsRp,
-                taxPercent = taxPercent, taxAmount = taxAmt, total = total,
-                totalCostHpp = lines.sumOf { it.unitCostHpp * it.qty },
+                taxPercent = if (cfg.enableTax) taxPercent else 0, taxAmount = taxAmt, total = total,
+                totalCostHpp = lines.sumOf { (it.unitCostHpp * it.qty).roundToLong() },
                 paymentMethod = if (isOpenBill) "" else paymentMethod,
                 paidAmount = finalPaid, changeAmount = if (isOpenBill) 0L else (finalPaid - total).coerceAtLeast(0L),
                 status = if (isOpenBill) OrderStatus.OPEN.id else OrderStatus.PAID.id,

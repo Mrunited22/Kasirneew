@@ -3,6 +3,7 @@ package com.iyonzkasir.di
 import android.content.Context
 import com.iyonzkasir.core.*
 import com.iyonzkasir.data.local.IyonzDatabase
+import com.iyonzkasir.data.local.LocalPrefEntity
 import com.iyonzkasir.data.remote.*
 import com.iyonzkasir.data.repo.*
 import kotlinx.coroutines.*
@@ -17,7 +18,7 @@ class AppContainer(private val appContext: Context) {
     val syncCoordinator: SyncCoordinator by lazy { SyncCoordinator(appContext, db, gateway) }
 
     val prefRepo: PrefRepository by lazy { PrefRepository(db.localPrefDao()) }
-    val teamRepo: TeamRepository by lazy { TeamRepository(db.outletDao(), db.staffDao(), db.auditDao()) }
+    val teamRepo: TeamRepository by lazy { TeamRepository(db.outletDao(), db.tableDao(), db.staffDao(), db.auditDao()) }
     val catalogRepo: CatalogRepository by lazy { CatalogRepository(db.categoryDao(), db.productDao(), db.bundleDao()) }
     val stockRepo: StockRepository by lazy { StockRepository(db.stockDao(), db.auditDao()) }
     val orderRepo: OrderRepository by lazy { OrderRepository(db, stockRepo) }
@@ -39,7 +40,14 @@ class AppContainer(private val appContext: Context) {
         SessionManager.initFromPrefs(appContext)
         AppThemeState.updateMode(prefRepo.getThemeMode())
         AppThemeState.updatePreset(prefRepo.getBrandPreset())
+        BusinessConfigState.update(prefRepo.getBusinessConfig())
         IyonzDatabase.seedDefaultsIfNeeded(db)
+    }
+
+    suspend fun saveAndSyncBusinessConfig(config: BusinessConfig) {
+        val updated = config.copy(updatedAt = System.currentTimeMillis())
+        prefRepo.setBusinessConfig(updated)
+        triggerSyncInBackground()
     }
 
     fun triggerSyncInBackground() {
@@ -63,6 +71,18 @@ class AppContainer(private val appContext: Context) {
         stopRealtimeListeners()
         val bizId = SessionManager.businessId
         if (bizId.isBlank() || gateway.currentOwnerUid() == null) return
+
+        listeners += gateway.listenBusinessConfig(bizId) { remoteCfg ->
+            ioScope.launch {
+                val hasLocal = prefRepo.hasBusinessConfigSaved()
+                val localCfg = prefRepo.getBusinessConfig()
+                if (!hasLocal || remoteCfg.updatedAt > localCfg.updatedAt) {
+                    db.localPrefDao().set(LocalPrefEntity("v2_business_config", remoteCfg.toJsonString()))
+                    db.localPrefDao().set(LocalPrefEntity("v2_config_synced_at", remoteCfg.updatedAt.toString()))
+                    BusinessConfigState.update(remoteCfg)
+                }
+            }
+        }
 
         listeners += gateway.listenTeamUpdates(bizId) { remoteStaff ->
             ioScope.launch {

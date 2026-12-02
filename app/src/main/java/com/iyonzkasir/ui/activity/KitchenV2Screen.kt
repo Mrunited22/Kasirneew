@@ -29,11 +29,12 @@ fun KitchenV2Screen(app: AppContainer) {
         if (uo.isNotBlank() && uo != "ALL") uo else viewingOutlet.ifBlank { "ALL" }
     }
     val queue by app.orderRepo.observeKitchenQueue(activeOutlet).collectAsState(initial = emptyList())
+    val labels = BusinessConfigState.current.processLabels()
 
     if (queue.isEmpty()) {
         EmptyPlaceholder(
             Icons.Default.SoupKitchen,
-            "Dapur sedang kosong",
+            "${labels.tabLabel} sedang kosong",
             "Pesanan baru dari Kasir atau Web akan muncul otomatis di sini"
         )
         return
@@ -45,7 +46,7 @@ fun KitchenV2Screen(app: AppContainer) {
         verticalArrangement = Arrangement.spacedBy(AppSp.md)
     ) {
         items(queue, key = { it.id }) { order ->
-            KitchenOrderCard(order, app) { nextStatus ->
+            KitchenOrderCard(order, app, labels) { nextStatus ->
                 scope.launch {
                     app.orderRepo.updateKitchenStatus(order.id, nextStatus)
                     app.triggerSyncInBackground()
@@ -59,6 +60,7 @@ fun KitchenV2Screen(app: AppContainer) {
 private fun KitchenOrderCard(
     order: OrderEntity,
     app: AppContainer,
+    labels: ProcessBoardLabel,
     onAdvance: (KitchenStatus) -> Unit
 ) {
     var items by remember(order.id) { mutableStateOf<List<OrderItemEntity>>(emptyList()) }
@@ -71,13 +73,19 @@ private fun KitchenOrderCard(
         KitchenStatus.READY -> AppColors.success
         else -> AppColors.info
     }
+    val statusText = when (status) {
+        KitchenStatus.WAITING -> labels.waitingLabel
+        KitchenStatus.COOKING -> labels.progressLabel
+        KitchenStatus.READY -> labels.readyLabel
+        else -> labels.servedLabel
+    }
 
     CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
         Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = badgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(AppRd.xs)) {
                     Text(
-                        status.label.uppercase(),
+                        statusText.uppercase(),
                         Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         color = badgeColor,
                         style = MaterialTheme.typography.labelSmall,
@@ -89,8 +97,10 @@ private fun KitchenOrderCard(
                     buildString {
                         if (order.queueNumber > 0) append("#${order.queueNumber} ")
                         if (order.tableNumber.isNotBlank()) append("• Meja ${order.tableNumber} ")
-                        append("• ${OrderType.fromId(order.orderType).label}")
-                    }.trim(' ', '•'),
+                        if (BusinessConfigState.current.enableOrderTypes) {
+                            append("• ${OrderType.fromId(order.orderType).label}")
+                        }
+                    }.trim(' ', '•').ifBlank { order.receiptCode },
                     fontWeight = FontWeight.Bold,
                     color = AppColors.ink,
                     modifier = Modifier.weight(1f)
@@ -107,10 +117,10 @@ private fun KitchenOrderCard(
             HorizontalDivider(thickness = 1.dp, color = AppColors.border)
             items.forEach { it ->
                 if (it.isBundleComponent) {
-                    Text("   ↳ ${it.name} x${it.qty}", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
+                    Text("   ↳ ${it.name} x${it.qty.formatQty()}", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
                 } else {
                     Row {
-                        Text("${it.qty}x", Modifier.width(34.dp), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = AppColors.brand)
+                        Text("${it.qty.formatQty()}x", Modifier.width(42.dp), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = AppColors.brand)
                         Column(Modifier.weight(1f)) {
                             Text(it.name, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
                             if (it.note.isNotBlank()) Text("Catatan: ${it.note}", style = MaterialTheme.typography.bodySmall, color = AppColors.danger)
@@ -122,9 +132,9 @@ private fun KitchenOrderCard(
                 Text("Note Order: ${order.note}", style = MaterialTheme.typography.bodySmall, color = AppColors.danger, fontWeight = FontWeight.SemiBold)
             }
             val (btnText, next) = when (status) {
-                KitchenStatus.WAITING -> "Mulai Masak" to KitchenStatus.COOKING
-                KitchenStatus.COOKING -> "Tandai Siap" to KitchenStatus.READY
-                else -> "Selesai Diantar" to KitchenStatus.SERVED
+                KitchenStatus.WAITING -> labels.actionStart to KitchenStatus.COOKING
+                KitchenStatus.COOKING -> labels.actionReady to KitchenStatus.READY
+                else -> labels.actionDone to KitchenStatus.SERVED
             }
             Button(
                 onClick = { onAdvance(next) },

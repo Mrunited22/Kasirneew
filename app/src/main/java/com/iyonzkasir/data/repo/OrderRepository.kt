@@ -6,6 +6,7 @@ import com.iyonzkasir.data.local.*
 import org.json.JSONArray
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.roundToLong
 
 class OrderRepository(
     private val db: IyonzDatabase,
@@ -103,6 +104,7 @@ class OrderRepository(
         orderDao.saveOrderWithItems(finalOrder, items)
         finalOrder
     }
+
     suspend fun voidOrRefund(orderId: String, isRefund: Boolean, reason: String) = db.withTransaction {
         val order = orderDao.getOrder(orderId) ?: return@withTransaction
         if (order.status == OrderStatus.VOID.id || order.status == OrderStatus.REFUND.id) return@withTransaction
@@ -161,16 +163,20 @@ class OrderRepository(
         val items = mutableListOf<OrderItemEntity>()
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
-            val qty = obj.optInt("qty", 1)
+            val qty = obj.optDouble("qty", 1.0)
             val price = obj.optLong("harga", 0L)
             val prodId = obj.optString("menuId", "")
             val prod = if (prodId.isNotBlank()) productDao.getById(prodId) else null
             items += OrderItemEntity(
                 id = newUuid(), orderId = orderId, productId = prod?.id ?: prodId,
                 name = obj.optString("nama", "Item Web"), unitPrice = price,
-                unitCostHpp = prod?.costPrice ?: 0L, qty = qty, lineTotal = price * qty
+                unitCostHpp = prod?.costPrice ?: 0L, qty = qty,
+                unit = prod?.unit ?: obj.optString("unit", "pcs"),
+                lineTotal = (price * qty).roundToLong()
             )
         }
+        val cfg = BusinessConfigState.current
+        val kStatus = if (cfg.enableProcessBoard) KitchenStatus.WAITING.id else KitchenStatus.NONE.id
         val order = OrderEntity(
             id = orderId, receiptCode = generateReceiptCode(outletId),
             businessId = inbox.businessId, outletId = outletId, outletName = outletName,
@@ -178,8 +184,8 @@ class OrderRepository(
             tableNumber = inbox.tableNumber, queueNumber = nextQueueNumber(outletId),
             customerName = inbox.customerName, subtotal = inbox.subtotal,
             taxAmount = inbox.taxAmount, total = inbox.total,
-            totalCostHpp = items.sumOf { it.unitCostHpp * it.qty },
-            status = OrderStatus.OPEN.id, kitchenStatus = KitchenStatus.WAITING.id,
+            totalCostHpp = items.sumOf { (it.unitCostHpp * it.qty).roundToLong() },
+            status = OrderStatus.OPEN.id, kitchenStatus = kStatus,
             source = "WEB", webOrderId = inbox.id,
             staffId = u?.id ?: "", staffName = u?.name ?: "", note = inbox.note
         )

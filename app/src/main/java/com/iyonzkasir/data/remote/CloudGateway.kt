@@ -1,5 +1,6 @@
 package com.iyonzkasir.data.remote
 
+import com.iyonzkasir.core.BusinessConfig
 import com.iyonzkasir.data.local.*
 
 data class CloudOwnerInfo(
@@ -11,6 +12,7 @@ data class CloudOwnerInfo(
 
 data class CloudBundleData(
     val outlets: List<OutletEntity> = emptyList(),
+    val tables: List<StoreTableEntity> = emptyList(),
     val staff: List<StaffEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val products: List<ProductEntity> = emptyList(),
@@ -23,7 +25,8 @@ data class CloudBundleData(
     val recentOrders: List<OrderEntity> = emptyList(),
     val recentOrderItems: List<OrderItemEntity> = emptyList(),
     val recentExpenses: List<ExpenseEntity> = emptyList(),
-    val webSlug: String = ""
+    val webSlug: String = "",
+    val businessConfig: BusinessConfig? = null
 )
 
 interface CloudListenerHandle {
@@ -42,7 +45,9 @@ interface CloudSyncGateway {
 
     suspend fun pullBusinessSnapshot(businessId: String, sinceDays: Int = 30): Result<CloudBundleData>
 
+    suspend fun pushBusinessConfig(businessId: String, config: BusinessConfig)
     suspend fun pushOutlets(businessId: String, items: List<OutletEntity>)
+    suspend fun pushTables(businessId: String, items: List<StoreTableEntity>)
     suspend fun pushStaff(businessId: String, items: List<StaffEntity>)
     suspend fun pushCategories(businessId: String, items: List<CategoryEntity>)
     suspend fun pushProduct(businessId: String, item: ProductEntity)
@@ -81,4 +86,5 @@ interface CloudSyncGateway {
     fun listenWebOrders(storeSlug: String, businessId: String, onReceive: (List<WebOrderInboxEntity>) -> Unit): CloudListenerHandle
     fun listenKitchenOrders(businessId: String, outletId: String, onReceive: (List<Pair<OrderEntity, List<OrderItemEntity>>>) -> Unit): CloudListenerHandle
     fun listenTeamUpdates(businessId: String, onStaffUpdate: (List<StaffEntity>) -> Unit): CloudListenerHandle
+    fun listenBusinessConfig(businessId: String, onUpdate: (BusinessConfig) -> Unit): CloudListenerHandle
 }

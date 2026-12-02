@@ -1,23 +1,23 @@
 # HANDOVER PROYEK: iyonzkasir v2.0
 
 - **Repo GitHub:** `Mrunited22/Kasirkubaru` (`main`)
-- **Dev Environment:** GitHub Codespaces + GitHub Actions CI (build lewat CI)
+- **Dev Environment:** GitHub Codespaces (tanpa `./gradlew`) + Build via GitHub Actions CI
 - **Firebase Project:** `iyonzkasirv2` (Spark Plan)
 - **Web Menu Live:** `https://iyonzkasirv2.web.app`
 
 ## Sudah Selesai
-- [x] Core v2.0, Room DB (20 Entity), Auth 2 Lapis, POS, Bundling, Dapur, Kasbon/Poin/Voucher, Multi-Cabang, Thermal Printer, Barcode Scanner, Encrypted Backup `.iyonz`
-- [x] `firestore.rules`, `app/google-services.json` (`iyonzkasirv2`), `web/index.html` v2 deployed
-- [x] UI/UX Gelombang 1 & 2 SELESAI 100%: Tema Putih Tulang & Abu Hangat (`Theme.kt` `#F7F6F2` + `CleanCard` + `CleanFilterPill` + `.tabular()`) seragam di seluruh layar
-- [x] Fix bug: Lockout PIN, status dapur Open Bill, UI tukar poin, label `"Delivery"`, filter cabang di tab Stok, `pos_success/{orderId}`, `isAvail` produk, listener thread-safe (`AppContainer`), `queueNumber` Open Bill
-- [x] Optimasi Performa: `AppSound.kt` background executor, `MenuPhotoBox` Coil cache & resize, `PosV2Screen` `BoxWithConstraints` + `contentType`, fast `NavHost` transitions
-- [x] Branding Logo Baru `iyonz`: Adaptive Icon, `AuthEntryScreen.kt`, `web/index.html` SVG
-- [x] **Fitur Warung Sembako (Langkah 1-3) SELESAI:**
-  - `BarcodeLookupHelper.kt` (kamus lokal + OpenFoodFacts / OpenBeautyFacts / UPCitemdb)
-  - `SembakoPresetData.kt` & `SembakoPresetDialog.kt` (60+ produk sembako siap centang di `CatalogManageV2Screen.kt`)
-  - Auto-Lookup Barcode di `CatalogDialogs.kt` + `LazyRow` semua kategori
-  - **Tambah Cepat** saat scan barcode tidak ditemukan di `PosV2Screen.kt` (otomatis lookup & langsung masuk keranjang)
-  - AI Import Nota/Foto/Suara (`NoteImportHelper.kt` + `NoteImportScreen.kt` + Gemini API Key lokal di `SettingsAndBackupV2Screen.kt` + Auto-Margin & Pembulatan Rp 500)
+- [x] Core v2.0, Auth 2 Lapis, POS, Bundling, Dapur, Kasbon/Poin/Voucher, Multi-Cabang, Thermal Printer, Barcode Scanner, Encrypted Backup `.iyonz`, Fitur Warung Sembako & AI Import Nota/Suara
+- [x] **FASE 1 SELESAI:**
+  - `BusinessConfig.kt` (6 preset mode usaha + saklar fitur independen + custom beranda config + Firestore sync)
+  - Room DB `v1 -> v2` (`MIGRATION_1_2` aman): `StoreTableEntity`, `ProductEntity` (`unit`, `wholesaleMinQty`, `wholesalePrice`), `qty` & `stockQty` desimal (`Double`)
+  - `BusinessSetupScreen.kt` (Setup Awal 2 Langkah: Profil Toko lengkap + Pilih Jenis Usaha)
+  - `BusinessSettingsScreen.kt` (`Kelola > Mode & Fitur Usaha`)
+  - Penyesuaian flag bisnis di `PosV2State`, `PosV2Screen`, `PosCheckoutScreen`, `ActivityHubV2Screen`, `HomeV2Screen`, `ManageHubV2Screen`, `ReceiptFormatter`, `CatalogManageV2Screen`, `CatalogDialogs`
 
-## Sisa Tugas Berikutnya
-1. [ ] **Langkah 7C:** Ambil APK Release dari GitHub Actions & tes end-to-end di HP
+## Sisa Roadmap Berikutnya
+1. [ ] **FASE 2A:** Upgrade `Theme.kt` (header siluet bertekstur, hero card bertekstur grid/lengkung, squircle icon palette) + Bottom Nav `MainActivity.kt` (tombol tengah `Kasir` menonjol)
+2. [ ] **FASE 2B:** Upgrade `HomeV2Screen.kt` (Pusaka-style + modal **Atur Beranda** + widget Meja/Dapur/Stok Menipis/Kasbon/Terlaris)
+3. [ ] **FASE 2C:** Upgrade `PosV2Screen.kt` & `PosCheckoutScreen.kt` (Moka/Majoo style: Grid / List Padat / Daftar Meja Visual, Split Screen Tablet, Custom Nominal, Nego Harga, Struk Dapur Checker)
+4. [ ] **FASE 2D:** Shortcut Kamera AI di `CatalogManageV2Screen.kt`, `KitchenV2Screen.kt` (timer & filter status proses), cleanup model Gemini di `NoteImportHelper.kt`
+5. [ ] **FASE 3A:** Notifikasi Android bersuara + banner in-app di `AppContainer.kt` saat order web baru masuk
+6. [ ] **FASE 3B:** Desain ulang `web/index.html` ala QR Order Mie Gacoan + checkout **"1 Aktivitas 2 Hasil"** (WA warung + notif kasir)

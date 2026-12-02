@@ -166,7 +166,7 @@ fun NoteImportScreen(app: AppContainer, onBack: () -> Unit) {
                                             )
                                             app.catalogRepo.saveProduct(prod)
                                             if (addStock && d.trackStock && d.qty > 0 && activeOutletId.isNotBlank()) {
-                                                app.stockRepo.addStock(SessionManager.businessId, activeOutletId, prod, d.qty, "Import AI Nota")
+                                                app.stockRepo.addStock(SessionManager.businessId, activeOutletId, prod, d.qty.toDouble(), "Import AI Nota")
                                             }
                                         }
                                         app.triggerSyncInBackground()

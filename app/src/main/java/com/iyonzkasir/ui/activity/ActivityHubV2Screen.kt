@@ -28,11 +28,12 @@ fun ActivityHubV2Screen(
     onResumeOpenBill: (String) -> Unit
 ) {
     val user by SessionManager.userState
-    val tabs = remember(user) {
+    val cfg = BusinessConfigState.current
+    val tabs = remember(user, cfg) {
         buildList {
-            if (SessionManager.can(AppAccess.KITCHEN)) add(ActivitySection.KITCHEN)
+            if (cfg.enableProcessBoard && SessionManager.can(AppAccess.KITCHEN)) add(ActivitySection.KITCHEN)
             if (SessionManager.can(AppAccess.ORDERS)) add(ActivitySection.ORDERS)
-            if (SessionManager.can(AppAccess.KASBON)) add(ActivitySection.KASBON)
+            if ((cfg.enableKasbon || cfg.enableMembersPoints) && SessionManager.can(AppAccess.KASBON)) add(ActivitySection.KASBON)
             if (SessionManager.can(AppAccess.WEB_ORDERS)) add(ActivitySection.WEB)
         }
     }
@@ -49,8 +50,13 @@ fun ActivityHubV2Screen(
                         horizontalArrangement = Arrangement.spacedBy(AppSp.xs)
                     ) {
                         items(tabs) { sec ->
+                            val lbl = when (sec) {
+                                ActivitySection.KITCHEN -> cfg.processLabels().tabLabel
+                                ActivitySection.ORDERS -> if (cfg.enableOpenBill) "Open Bill & Riwayat" else "Riwayat"
+                                else -> sec.label
+                            }
                             CleanFilterPill(
-                                label = sec.label,
+                                label = lbl,
                                 selected = selected == sec,
                                 onClick = { selected = sec }
                             )

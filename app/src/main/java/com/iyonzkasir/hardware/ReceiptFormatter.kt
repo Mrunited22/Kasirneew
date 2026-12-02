@@ -59,19 +59,24 @@ object ReceiptFormatter {
         else sb.appendLine(codeLine)
         if (showQueue && order.queueNumber > 0) sb.appendLine("Antrian: #${order.queueNumber}")
         if (showTable && order.tableNumber.isNotBlank()) sb.appendLine("Meja: ${order.tableNumber}")
-        sb.appendLine("Tipe: ${OrderType.fromId(order.orderType).label}")
+        if (BusinessConfigState.current.enableOrderTypes) {
+            sb.appendLine("Tipe: ${OrderType.fromId(order.orderType).label}")
+        }
         if (showCust) {
             if (order.memberName.isNotBlank()) sb.appendLine("Pelanggan: ${cleanAscii(order.memberName)}")
             else if (order.customerName.isNotBlank()) sb.appendLine("Pelanggan: ${cleanAscii(order.customerName)}")
         }
         sb.appendLine("-".repeat(width))
 
+        val useUnits = BusinessConfigState.current.enableUnits
         items.forEach { it ->
+            val qStr = it.qty.formatQty()
+            val uStr = if (useUnits && it.unit.isNotBlank()) " ${cleanAscii(it.unit)}" else ""
             if (it.isBundleComponent) {
-                sb.appendLine("  - ${cleanAscii(it.name)} x${it.qty}")
+                sb.appendLine("  - ${cleanAscii(it.name)} x$qStr")
             } else {
                 sb.appendLine(cleanAscii(it.name))
-                sb.appendLine(padLR("  ${it.qty} x ${it.unitPrice.toRupiah()}", it.lineTotal.toRupiah(), width))
+                sb.appendLine(padLR("  $qStr$uStr x ${it.unitPrice.toRupiah()}", it.lineTotal.toRupiah(), width))
                 if (showNote && it.note.isNotBlank()) sb.appendLine("  * ${cleanAscii(it.note)}")
             }
         }
@@ -93,6 +98,7 @@ object ReceiptFormatter {
         sb.appendLine(padCenter(cleanAscii(footer), width))
         return sb.toString()
     }
+
     suspend fun buildEscPosOrder(
         prefs: PrefRepository,
         outlet: OutletEntity?,

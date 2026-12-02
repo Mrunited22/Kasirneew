@@ -12,6 +12,19 @@ class PrefRepository(private val dao: LocalPrefDao) {
     suspend fun getBrandPreset() = BrandPreset.fromId(get(K_BRAND_PRESET, "orange"))
     suspend fun setBrandPreset(p: BrandPreset) = set(K_BRAND_PRESET, p.id)
 
+    suspend fun getBusinessConfig(): BusinessConfig {
+        val raw = get(K_BUSINESS_CONFIG, "")
+        return if (raw.isBlank()) BusinessConfig() else BusinessConfig.fromJsonString(raw)
+    }
+
+    suspend fun setBusinessConfig(cfg: BusinessConfig) {
+        val updated = cfg.copy(updatedAt = if (cfg.updatedAt > 0L) cfg.updatedAt else System.currentTimeMillis())
+        set(K_BUSINESS_CONFIG, updated.toJsonString())
+        BusinessConfigState.update(updated)
+    }
+
+    suspend fun hasBusinessConfigSaved(): Boolean = get(K_BUSINESS_CONFIG, "").isNotBlank()
+
     suspend fun getPrinterMac() = get(K_PRINTER_MAC)
     suspend fun setPrinterMac(v: String) = set(K_PRINTER_MAC, v)
     suspend fun getPrinterName() = get(K_PRINTER_NAME)
@@ -50,6 +63,7 @@ class PrefRepository(private val dao: LocalPrefDao) {
     companion object {
         const val K_THEME_MODE = "v2_theme_mode"
         const val K_BRAND_PRESET = "v2_brand_preset"
+        const val K_BUSINESS_CONFIG = "v2_business_config"
         const val K_PRINTER_MAC = "v2_printer_mac"
         const val K_PRINTER_NAME = "v2_printer_name"
         const val K_PAPER_WIDTH = "v2_paper_width"

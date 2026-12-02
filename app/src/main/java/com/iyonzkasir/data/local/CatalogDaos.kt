@@ -24,6 +24,24 @@ interface OutletDao {
 }
 
 @Dao
+interface TableDao {
+    @Query("SELECT * FROM store_tables WHERE deletedAt IS NULL AND (:outletId = 'ALL' OR outletId = :outletId) ORDER BY sortOrder ASC, name ASC")
+    fun observeByOutlet(outletId: String): Flow<List<StoreTableEntity>>
+    @Query("SELECT * FROM store_tables WHERE deletedAt IS NULL AND outletId = :outletId ORDER BY sortOrder ASC, name ASC")
+    suspend fun getByOutletSync(outletId: String): List<StoreTableEntity>
+    @Query("SELECT * FROM store_tables WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): StoreTableEntity?
+    @Query("SELECT * FROM store_tables WHERE syncStatus != 'SYNCED'")
+    suspend fun getPendingSync(): List<StoreTableEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(table: StoreTableEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(list: List<StoreTableEntity>)
+    @Query("UPDATE store_tables SET syncStatus = :status WHERE id = :id")
+    suspend fun setSyncStatus(id: String, status: String)
+}
+
+@Dao
 interface StaffDao {
     @Query("SELECT * FROM staff ORDER BY isOwner DESC, name ASC")
     fun observeAll(): Flow<List<StaffEntity>>

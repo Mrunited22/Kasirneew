@@ -13,6 +13,7 @@ sealed interface PinVerifyResult {
 
 class TeamRepository(
     private val outletDao: OutletDao,
+    private val tableDao: TableDao,
     private val staffDao: StaffDao,
     private val auditDao: AuditDao
 ) {
@@ -21,6 +22,7 @@ class TeamRepository(
     val allStaff: Flow<List<StaffEntity>> = staffDao.observeAll()
     val activeStaff: Flow<List<StaffEntity>> = staffDao.observeActive()
 
+    fun observeTables(outletId: String): Flow<List<StoreTableEntity>> = tableDao.observeByOutlet(outletId)
     fun observeStaffForOutlet(outletId: String): Flow<List<StaffEntity>> =
         if (outletId.isBlank() || outletId == "ALL") staffDao.observeActive()
         else staffDao.observeForOutlet(outletId)
@@ -34,19 +36,32 @@ class TeamRepository(
     suspend fun hasActiveEmployees(): Boolean = staffDao.getActiveEmployeesSync().isNotEmpty()
 
     suspend fun createInitialSetup(
-        businessId: String, ownerName: String, businessName: String
+        businessId: String,
+        ownerName: String,
+        businessName: String,
+        address: String = "",
+        phoneWa: String = "",
+        footerReceipt: String = "Terima kasih sudah berbelanja"
     ): Pair<OutletEntity, StaffEntity> {
-        val outlet = OutletEntity(
-            id = newUuid(), businessId = businessId,
+        val existingMain = outletDao.getActiveSync().firstOrNull { it.isMain } ?: outletDao.getActiveSync().firstOrNull()
+        val outlet = (existingMain ?: OutletEntity(id = newUuid(), businessId = businessId, isMain = true, active = true)).copy(
             name = businessName.trim().ifBlank { "Outlet Utama" },
-            isMain = true, active = true, syncStatus = SyncStatus.PENDING.id
+            address = address.trim(),
+            phoneWa = phoneWa.trim(),
+            footerReceipt = footerReceipt.trim().ifBlank { "Terima kasih sudah berbelanja" },
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING.id
         )
-        val owner = StaffEntity(
+        val existingOwner = staffDao.getOwner()
+        val owner = (existingOwner ?: StaffEntity(
             id = businessId, businessId = businessId,
-            name = ownerName.trim().ifBlank { "Owner" },
             jobTitle = "Pemilik", isOwner = true, outletId = "ALL",
             accessKeys = AppAccess.encode(AppAccess.entries.toSet()),
-            active = true, syncStatus = SyncStatus.PENDING.id
+            active = true
+        )).copy(
+            name = ownerName.trim().ifBlank { existingOwner?.name ?: "Owner" },
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING.id
         )
         outletDao.upsert(outlet)
         staffDao.upsert(owner)
@@ -55,6 +70,35 @@ class TeamRepository(
 
     suspend fun saveOutlet(outlet: OutletEntity) =
         outletDao.upsert(outlet.copy(updatedAt = System.currentTimeMillis(), syncStatus = SyncStatus.PENDING.id))
+
+    suspend fun saveTable(table: StoreTableEntity) =
+        tableDao.upsert(table.copy(updatedAt = System.currentTimeMillis(), syncStatus = SyncStatus.PENDING.id))
+
+    suspend fun deleteTable(table: StoreTableEntity) {
+        val now = System.currentTimeMillis()
+        tableDao.upsert(table.copy(deletedAt = now, updatedAt = now, syncStatus = SyncStatus.PENDING.id))
+    }
+
+    suspend fun seedDefaultTablesIfEmpty(businessId: String, outletId: String, count: Int = 6) {
+        if (outletId.isBlank() || outletId == "ALL") return
+        if (tableDao.getByOutletSync(outletId).isNotEmpty()) return
+        val now = System.currentTimeMillis()
+        val list = (1..count).map { idx ->
+            StoreTableEntity(
+                id = newUuid(),
+                businessId = businessId,
+                outletId = outletId,
+                name = "Meja $idx",
+                area = "Utama",
+                capacity = 4,
+                sortOrder = idx,
+                active = true,
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING.id
+            )
+        }
+        tableDao.upsertAll(list)
+    }
 
     suspend fun saveStaff(staff: StaffEntity) =
         staffDao.upsert(staff.copy(updatedAt = System.currentTimeMillis(), syncStatus = SyncStatus.PENDING.id))

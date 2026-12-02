@@ -149,7 +149,7 @@ fun ReportV2Screen(app: AppContainer, onBack: () -> Unit) {
                     Row(Modifier.padding(AppSp.md)) {
                         Column(Modifier.weight(1f)) {
                             Text(p.name, fontWeight = FontWeight.Bold, color = AppColors.ink)
-                            Text("${p.totalQty}x terjual • Omzet ${p.totalGrossSales.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.inkMuted)
+                            Text("${p.totalQty.formatQty()}x terjual • Omzet ${p.totalGrossSales.toRupiah()}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.inkMuted)
                         }
                         if (canSeeProfit) {
                             Text(p.profit.toRupiah(), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, color = if (p.profit >= 0L) AppColors.success else AppColors.danger)

@@ -4,6 +4,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.iyonzkasir.core.BusinessConfig
+import com.iyonzkasir.core.BusinessConfigState
 import com.iyonzkasir.core.SyncStatus
 import com.iyonzkasir.data.local.*
 import kotlinx.coroutines.tasks.await
@@ -17,8 +19,6 @@ internal object FbRefs {
 }
 
 internal class FirebaseCatalogHelper {
-    private val db get() = FbRefs.db
-
     suspend fun registerOwner(
         email: String, password: String, ownerName: String, businessName: String
     ): Result<CloudOwnerInfo> = runCatching {
@@ -31,13 +31,13 @@ internal class FirebaseCatalogHelper {
             "businessName" to businessName.trim(),
             "createdAt" to System.currentTimeMillis()
         ), SetOptions.merge()).await()
-        CloudOwnerInfo(u.uid, u.email ?: email.trim(), ownerName.trim())
+        CloudOwnerInfo(u.uid, u.email ?: email.trim(), ownerName.trim(), isNewBusiness = true)
     }
 
     suspend fun loginOwner(email: String, password: String): Result<CloudOwnerInfo> = runCatching {
         val res = FbRefs.auth.signInWithEmailAndPassword(email.trim(), password).await()
         val u = res.user ?: error("User tidak ditemukan")
-        CloudOwnerInfo(u.uid, u.email ?: email.trim(), u.displayName ?: "")
+        CloudOwnerInfo(u.uid, u.email ?: email.trim(), u.displayName ?: "", isNewBusiness = false)
     }
 
     suspend fun loginWithGoogle(idToken: String): Result<CloudOwnerInfo> = runCatching {
@@ -70,6 +70,8 @@ internal class FirebaseCatalogHelper {
         val bizRef = FbRefs.biz(businessId)
         val bizDoc = bizRef.get().await()
         val webSlug = bizDoc.getString("webSlug") ?: ""
+        @Suppress("UNCHECKED_CAST")
+        val remoteCfg = BusinessConfig.fromFirestoreMap(bizDoc.get("businessConfig") as? Map<String, Any?>)
 
         val outlets = bizRef.collection("outlets").get().await().documents.mapNotNull { d ->
             OutletEntity(
@@ -81,6 +83,20 @@ internal class FirebaseCatalogHelper {
                 isMain = d.getBoolean("isMain") ?: false,
                 active = d.getBoolean("active") ?: true,
                 updatedAt = d.getLong("updatedAt") ?: 0L,
+                syncStatus = SyncStatus.SYNCED.id
+            )
+        }
+        val tables = bizRef.collection("tables").get().await().documents.mapNotNull { d ->
+            StoreTableEntity(
+                id = d.id, businessId = businessId,
+                outletId = d.getString("outletId") ?: return@mapNotNull null,
+                name = d.getString("name") ?: return@mapNotNull null,
+                area = d.getString("area") ?: "Utama",
+                capacity = (d.getLong("capacity") ?: 4L).toInt(),
+                sortOrder = (d.getLong("sortOrder") ?: 0L).toInt(),
+                active = d.getBoolean("active") ?: true,
+                updatedAt = d.getLong("updatedAt") ?: 0L,
+                deletedAt = d.getLong("deletedAt"),
                 syncStatus = SyncStatus.SYNCED.id
             )
         }
@@ -126,6 +142,9 @@ internal class FirebaseCatalogHelper {
                 photoHash = d.getString("photoHash") ?: "",
                 available = d.getBoolean("available") ?: true,
                 trackStock = d.getBoolean("trackStock") ?: false,
+                unit = (d.getString("unit") ?: "pcs").ifBlank { "pcs" },
+                wholesaleMinQty = (d.getLong("wholesaleMinQty") ?: 0L).toInt(),
+                wholesalePrice = d.getLong("wholesalePrice") ?: 0L,
                 updatedAt = d.getLong("updatedAt") ?: 0L,
                 deletedAt = d.getLong("deletedAt"),
                 syncStatus = SyncStatus.SYNCED.id
@@ -137,8 +156,8 @@ internal class FirebaseCatalogHelper {
                 outletId = d.getString("outletId") ?: return@mapNotNull null,
                 productId = d.getString("productId") ?: return@mapNotNull null,
                 available = d.getBoolean("available") ?: true,
-                stockQty = (d.getLong("stockQty") ?: 0L).toInt(),
-                minStock = (d.getLong("minStock") ?: 5L).toInt(),
+                stockQty = (d.get("stockQty") as? Number)?.toDouble() ?: 0.0,
+                minStock = (d.get("minStock") as? Number)?.toDouble() ?: 5.0,
                 updatedAt = d.getLong("updatedAt") ?: 0L,
                 syncStatus = SyncStatus.SYNCED.id
             )
@@ -253,10 +272,11 @@ internal class FirebaseCatalogHelper {
             }
 
         CloudBundleData(
-            outlets = outlets, staff = staff, categories = categories, products = products,
+            outlets = outlets, tables = tables, staff = staff, categories = categories, products = products,
             stocks = stocks, bundles = bundles, bundleGroups = groups, bundleOptions = options,
             members = members, vouchers = vouchers, recentOrders = orders,
-            recentOrderItems = orderItems, recentExpenses = expenses, webSlug = webSlug
+            recentOrderItems = orderItems, recentExpenses = expenses, webSlug = webSlug,
+            businessConfig = remoteCfg
         )
     }
 
@@ -277,13 +297,17 @@ internal class FirebaseCatalogHelper {
         storeRef.set(mapOf("ownerUid" to businessId, "updatedAt" to System.currentTimeMillis()), SetOptions.merge()).await()
         FbRefs.biz(businessId).set(mapOf("webSlug" to slug), SetOptions.merge()).await()
 
+        val cfg = BusinessConfigState.current
         storeRef.collection("info").document("config").set(mapOf(
             "storeId" to slug, "ownerUid" to businessId, "nama" to storeName,
             "alamat" to address, "teleponWA" to phoneWa, "temaWarna" to themeColorHex,
-            "pajakPersen" to taxPercent, "active" to true, "updatedAt" to System.currentTimeMillis()
+            "pajakPersen" to (if (cfg.enableTax) taxPercent else 0),
+            "businessMode" to cfg.mode,
+            "enableTables" to cfg.enableTables,
+            "enableOrderTypes" to cfg.enableOrderTypes,
+            "active" to true, "updatedAt" to System.currentTimeMillis()
         )).await()
 
-        // Sinkron menu & hapus menu web yang sudah dihapus di HP
         val activeProdIds = products.filter { it.deletedAt == null }.map { it.id }.toSet()
         val remoteMenus = storeRef.collection("menu").get().await()
         remoteMenus.documents.forEach { if (it.id !in activeProdIds) it.reference.delete().await() }
@@ -292,6 +316,7 @@ internal class FirebaseCatalogHelper {
             storeRef.collection("menu").document(p.id).set(mapOf(
                 "id" to p.id, "nama" to p.name, "deskripsi" to p.description,
                 "kategori" to p.categoryName, "harga" to p.sellPrice,
+                "satuan" to p.unit, "hargaGrosir" to p.wholesalePrice, "minGrosir" to p.wholesaleMinQty,
                 "fotoUrl" to (p.remotePhotoUrl ?: ""), "tersedia" to p.available,
                 "trackStok" to p.trackStock, "urutan" to idx, "updatedAt" to p.updatedAt
             )).await()

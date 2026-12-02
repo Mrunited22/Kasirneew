@@ -83,11 +83,16 @@ fun IyonzRoot(app: AppContainer) {
             AuthEntryScreen(
                 app = app,
                 onAuthenticated = { isNew ->
-                    if (isNew) nav.navigate("main") { popUpTo(0) { inclusive = true } }
+                    if (isNew) nav.navigate("business_setup") { popUpTo(0) { inclusive = true } }
                     else nav.navigate("device_outlet") { popUpTo("auth") { inclusive = true } }
                 },
                 onOpenRestore = { showRestore = true }
             )
+        }
+        composable("business_setup") {
+            BusinessSetupScreen(app) {
+                nav.navigate("main") { popUpTo(0) { inclusive = true } }
+            }
         }
         composable("device_outlet") {
             DeviceOutletPickerScreen(app) {
@@ -171,6 +176,7 @@ private fun RestoreFromAuthDialog(onDismiss: () -> Unit) {
 private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusiness: () -> Unit) {
     val ctx = LocalContext.current
     val user by SessionManager.userState
+    val cfg = BusinessConfigState.current
     val shellNav = rememberNavController()
     val posController = remember(app) { PosV2Controller(app) }
     var activitySection by remember { mutableStateOf<ActivitySection?>(null) }
@@ -180,7 +186,10 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
 
     val canHome = SessionManager.can(AppAccess.HOME)
     val canPos = SessionManager.can(AppAccess.POS)
-    val canAct = SessionManager.canAny(AppAccess.KITCHEN, AppAccess.ORDERS, AppAccess.KASBON, AppAccess.WEB_ORDERS)
+    val canAct = (cfg.enableProcessBoard && SessionManager.can(AppAccess.KITCHEN)) ||
+        SessionManager.can(AppAccess.ORDERS) ||
+        ((cfg.enableKasbon || cfg.enableMembersPoints) && SessionManager.can(AppAccess.KASBON)) ||
+        SessionManager.can(AppAccess.WEB_ORDERS)
     val canManage = SessionManager.canAny(
         AppAccess.MENU_MGMT, AppAccess.STOCK, AppAccess.EXPENSE, AppAccess.REPORT,
         AppAccess.SHIFT, AppAccess.MANAGE_TEAM, AppAccess.WEB_ORDERS, AppAccess.SETTINGS
@@ -308,6 +317,7 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
             composable("tab_manage") {
                 ManageHubV2Screen(
                     app = app,
+                    onOpenBusinessSettings = { shellNav.navigate("manage_business_settings") },
                     onOpenCatalog = { tab -> shellNav.navigate("manage_catalog/$tab") },
                     onOpenNoteImport = { shellNav.navigate("manage_note_import") },
                     onOpenBundles = { shellNav.navigate("manage_bundles") },
@@ -339,6 +349,7 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
                 LaunchedEffect(orderId) { order = app.orderRepo.getOrder(orderId) }
                 order?.let { OrderSuccessV2Screen(app, it) { shellNav.popBackStack() } }
             }
+            composable("manage_business_settings") { BusinessSettingsScreen(app) { shellNav.popBackStack() } }
             composable("manage_catalog/{tab}", arguments = listOf(navArgument("tab") { type = NavType.IntType })) { e ->
                 CatalogManageV2Screen(app, e.arguments?.getInt("tab") ?: 0) { shellNav.popBackStack() }
             }
