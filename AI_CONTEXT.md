@@ -13,25 +13,19 @@
 - Gemini REST API (`NoteImportHelper`) + Android Speech Recognizer
 - Web Menu: `web/index.html` (vanilla HTML/JS/CSS + Firestore)
 
-## Design Direction (Disepakati)
-- **Beranda & Shell:** Pusaka-style (header siluet bertekstur adaptif mode usaha, hero card omzet bertekstur grid/lengkung halus, strip shift/aksi pill, ikon squircle warna terkurasi, bottom nav dengan tombol tengah `Kasir` menonjol; dark mode tetap nyaman).
-- **Kasir (`PosV2Screen`):** Moka / Majoo / Luna style (Grid Foto / List Padat / Meja, Split Screen tablet `>=600dp`, Custom Nominal, Grosir otomatis & nego, Qty desimal).
-- **Web Menu (`web/index.html`):** QR Order Mie Gacoan style (list-first kategori, tombol `+ Tambah` langsung di baris, **1 aktivitas 2 hasil**: 1 klik Checkout langsung buka WA toko + masuk notif Android bersuara di kasir dengan kode order sama).
+## Design System (Pusaka-style Beranda + Moka/Majoo POS + Gacoan Web)
+- **Canvas (`AppColors.canvas`):** `#F5F6FA` (Light) / `#111214` (Dark)
+- **Card (`AppColors.card`):** `#FFFFFF` (Light) / `#1B1C20` (Dark), `1.dp` border `AppColors.border`
+- **Komponen Tekstur (`core/Theme.kt`):** `TexturedHeaderBackground`, `TexturedHeroCard`, `TexturedStripCard`, `SquircleMenuTile` (`SquircleColors`), `SegmentedPillTabs`, `CleanCard`, `CleanFilterPill`, `EmptyPlaceholder`, `TextStyle.tabular()`
+- **Bottom Nav (`MainActivity.kt`):** 5-slot simetris (`Beranda | Aktivitas | [Kasir timbul] | Laporan | Kelola`) menyesuaikan RBAC & saklar fitur.
 - **Catatan:** Varian produk TIDAK dipakai (cukup catatan item + Bundling).
 
-## Arsitektur & Konvensi
-- **DI:** Manual via `AppContainer` di `IyonzApp` (tanpa Hilt).
-- **Mode & Saklar Fitur (`core/BusinessConfig.kt`):** `BusinessMode` (`CULINARY_RESTO`, `CULINARY_CART`, `GROCERY`, `RETAIL`, `SERVICE`, `CUSTOM`), `BusinessConfigState`, semua fitur independen On/Off, disimpan di `PrefRepository` + sync ke Firestore `businesses/{uid}.businessConfig`.
-- **Auth 2 Lapis:** `SessionManager`, `AppAccess` (RBAC checklist), `PinHasher` + `PinLockGuard`. Setup Usaha 2 langkah (`BusinessSetupScreen`) muncul khusus pemilik baru (`isNewBusiness == true`).
-- **Offline-First Sync:** `SyncCoordinator` push/pull ke Firestore `businesses/{uid}/...` dan `stores/{slug}/...`.
-
-## Database (`IyonzDatabase` v2 - 21 Entities)
-- Team & Setup: `OutletEntity`, `StoreTableEntity`, `StaffEntity`, `AuditEntryEntity`, `LocalPrefEntity`
-- Catalog & Stock: `CategoryEntity`, `ProductEntity` (+ `unit`, `wholesaleMinQty`, `wholesalePrice`), `OutletStockEntity` (`Double`), `StockMovementEntity` (`Double`), `BundleEntity`, `BundleGroupEntity`, `BundleOptionEntity`
-- Transaksi & Dapur/Proses: `OrderEntity`, `OrderItemEntity` (`qty: Double`, `unit`), `WebOrderInboxEntity`
-- Finance & CRM: `ExpenseCategoryEntity`, `ExpenseEntity`, `ShiftEntity`, `MemberEntity`, `MemberTxEntity`, `VoucherEntity`
+## Arsitektur & Database (`IyonzDatabase` v2 - 21 Entities)
+- **Mode & Saklar (`core/BusinessConfig.kt`):** `BusinessMode`, `BusinessConfigState`, `PrefRepository`, sync Firestore `businesses/{uid}.businessConfig`.
+- **Auth 2 Lapis:** `SessionManager`, `AppAccess`, `PinHasher` + `PinLockGuard`, `BusinessSetupScreen` (2 langkah).
+- **Tables:** `OutletEntity`, `StoreTableEntity`, `StaffEntity`, `AuditEntryEntity`, `LocalPrefEntity`, `CategoryEntity`, `ProductEntity` (`unit`, `wholesaleMinQty`, `wholesalePrice`), `OutletStockEntity` (`Double`), `StockMovementEntity` (`Double`), `Bundle*`, `OrderEntity`, `OrderItemEntity` (`qty: Double`, `unit`), `WebOrderInboxEntity`, `Expense*`, `ShiftEntity`, `Member*`, `VoucherEntity`.
 
 ## Navigasi (`MainActivity.kt`)
 - Root: `auth`, `business_setup`, `device_outlet`, `pin`, `main`
-- Tabs: `tab_home`, `tab_pos`, `tab_activity`, `tab_manage`
+- Tabs: `tab_home`, `tab_pos`, `tab_activity`, `tab_report`, `tab_manage`
 - Sub-routes: `pos_checkout`, `pos_success/{orderId}`, `manage_business_settings`, `manage_catalog/{tab}`, `manage_note_import`, `manage_bundles`, `manage_expense`, `manage_report`, `manage_shift`, `manage_team`, `manage_web_store`, `manage_printer`, `manage_theme_backup`, `manage_audit`

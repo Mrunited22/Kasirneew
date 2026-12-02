@@ -87,7 +87,9 @@ object ReceiptFormatter {
         if (order.pointsDiscountAmount > 0L) sb.appendLine(padLR("Poin", "-${order.pointsDiscountAmount.toRupiah()}", width))
         if (order.taxAmount > 0L) sb.appendLine(padLR("PPN ${order.taxPercent}%", order.taxAmount.toRupiah(), width))
         sb.appendLine(padLR("TOTAL", order.total.toRupiah(), width))
-        sb.appendLine(padLR(PaymentMethod.fromId(order.paymentMethod).label, order.paidAmount.toRupiah(), width))
+        if (order.paymentMethod.isNotBlank()) {
+            sb.appendLine(padLR(PaymentMethod.fromId(order.paymentMethod).label, order.paidAmount.toRupiah(), width))
+        }
         if (order.changeAmount > 0L) sb.appendLine(padLR("Kembali", order.changeAmount.toRupiah(), width))
         if (showPoints && order.pointsEarned > 0) {
             sb.appendLine("-".repeat(width))
@@ -97,6 +99,87 @@ object ReceiptFormatter {
         val footer = outlet?.footerReceipt.orEmpty().ifBlank { "Terima kasih sudah berbelanja" }
         sb.appendLine(padCenter(cleanAscii(footer), width))
         return sb.toString()
+    }
+
+    suspend fun buildKitchenTicketText(
+        prefs: PrefRepository,
+        order: OrderEntity,
+        items: List<OrderItemEntity>
+    ): String {
+        val width = if (prefs.getPaperWidth() == 80) 48 else 32
+        val boardTitle = BusinessConfigState.current.processLabels().tabLabel.uppercase()
+        val sb = StringBuilder()
+        sb.appendLine(padCenter("TIKET $boardTitle", width))
+        sb.appendLine("=".repeat(width))
+        if (order.queueNumber > 0) sb.appendLine("ANTRIAN : #${order.queueNumber}")
+        if (order.tableNumber.isNotBlank()) sb.appendLine("MEJA    : ${cleanAscii(order.tableNumber)}")
+        if (BusinessConfigState.current.enableOrderTypes) {
+            sb.appendLine("TIPE    : ${OrderType.fromId(order.orderType).label.uppercase()}")
+        }
+        if (order.customerName.isNotBlank()) sb.appendLine("NAMA    : ${cleanAscii(order.customerName)}")
+        sb.appendLine(padLR(order.receiptCode.ifBlank { "#${order.id.take(6)}" }, order.timestamp.formatTime(), width))
+        sb.appendLine("=".repeat(width))
+        items.forEach { it ->
+            if (it.isBundleComponent) {
+                sb.appendLine("   - ${cleanAscii(it.name)} x${it.qty.formatQty()}")
+            } else {
+                sb.appendLine("[ ${it.qty.formatQty()}x ] ${cleanAscii(it.name)}")
+                if (it.note.isNotBlank()) sb.appendLine("   >> NOTE: ${cleanAscii(it.note)}")
+            }
+        }
+        if (order.note.isNotBlank()) {
+            sb.appendLine("-".repeat(width))
+            sb.appendLine("CATATAN: ${cleanAscii(order.note)}")
+        }
+        sb.appendLine("=".repeat(width))
+        return sb.toString()
+    }
+
+    suspend fun buildEscPosKitchenTicket(
+        prefs: PrefRepository,
+        order: OrderEntity,
+        items: List<OrderItemEntity>
+    ): ByteArray {
+        val width = if (prefs.getPaperWidth() == 80) 48 else 32
+        val boardTitle = BusinessConfigState.current.processLabels().tabLabel.uppercase()
+        val body = buildString {
+            if (BusinessConfigState.current.enableOrderTypes) {
+                appendLine("TIPE : ${OrderType.fromId(order.orderType).label.uppercase()}")
+            }
+            if (order.customerName.isNotBlank()) appendLine("NAMA : ${cleanAscii(order.customerName)}")
+            appendLine(padLR(order.receiptCode.ifBlank { "#${order.id.take(6)}" }, order.timestamp.formatTime(), width))
+            appendLine("-".repeat(width))
+            items.forEach { it ->
+                if (it.isBundleComponent) {
+                    appendLine("   - ${cleanAscii(it.name)} x${it.qty.formatQty()}")
+                } else {
+                    appendLine("${it.qty.formatQty()}x  ${cleanAscii(it.name)}")
+                    if (it.note.isNotBlank()) appendLine("   * ${cleanAscii(it.note)}")
+                }
+            }
+            if (order.note.isNotBlank()) {
+                appendLine("-".repeat(width))
+                appendLine("CATATAN: ${cleanAscii(order.note)}")
+            }
+        }
+        val headerTag = buildString {
+            if (order.tableNumber.isNotBlank()) append("MEJA ${cleanAscii(order.tableNumber)} ")
+            if (order.queueNumber > 0) append("#${order.queueNumber}")
+        }.trim().ifBlank { "TIKET $boardTitle" }
+
+        return ByteArrayOutputStream().apply {
+            write(EscPos.INIT)
+            write(EscPos.ALIGN_CENTER)
+            write(EscPos.BOLD_ON)
+            write(EscPos.SIZE_DOUBLE)
+            write("$headerTag\n".toByteArray(Charsets.US_ASCII))
+            write(EscPos.SIZE_NORMAL)
+            write(EscPos.BOLD_OFF)
+            write(EscPos.ALIGN_LEFT)
+            write(body.toByteArray(Charsets.US_ASCII))
+            write("\n\n\n".toByteArray(Charsets.US_ASCII))
+            write(EscPos.CUT)
+        }.toByteArray()
     }
 
     suspend fun buildEscPosOrder(

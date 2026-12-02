@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -15,13 +16,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.iyonzkasir.core.*
 import com.iyonzkasir.data.local.MemberEntity
 import com.iyonzkasir.data.local.OrderEntity
+import com.iyonzkasir.data.local.OutletStockEntity
 import com.iyonzkasir.di.AppContainer
+import com.iyonzkasir.hardware.ReceiptFormatter
+import com.iyonzkasir.hardware.ThermalPrinter
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,11 +38,15 @@ fun PosCheckoutScreen(
     onPaid: (OrderEntity) -> Unit,
     onSavedOpenBill: () -> Unit
 ) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val cfg = BusinessConfigState.current
     val outlets by app.teamRepo.activeOutlets.collectAsState(initial = emptyList())
     val activeOutletId = SessionManager.activeTransactionOutletId(outlets.firstOrNull()?.id.orEmpty())
     val activeOutletName = outlets.firstOrNull { it.id == activeOutletId }?.name ?: ""
     val members by app.crmRepo.members.collectAsState(initial = emptyList())
+    val outletStocks by app.stockRepo.observeOutletStocks(activeOutletId.ifBlank { "ALL" }).collectAsState(initial = emptyList())
+    val stockMap = remember(outletStocks) { outletStocks.associateBy { it.productId } }
 
     val cart by controller.cart.collectAsState()
     val subtotal by controller.subtotal.collectAsState()
@@ -60,8 +70,10 @@ fun PosCheckoutScreen(
     var showDiscountDlg by remember { mutableStateOf(false) }
     var showMemberDlg by remember { mutableStateOf(false) }
     var noteFor by remember { mutableStateOf<CartItem?>(null) }
+    var editingLine by remember { mutableStateOf<CartItem?>(null) }
 
     val canDiscount = cfg.enableDiscountVoucher && SessionManager.can(AppAccess.GIVE_DISCOUNT)
+    val canNegotiate = cfg.enableWholesalePrice && SessionManager.can(AppAccess.EDIT_PRICE)
     val methods = remember(controller.activePayments, controller.selectedMember, cfg.enableKasbon) {
         PaymentMethod.entries.filter {
             (controller.activePayments.isEmpty() || it.id in controller.activePayments) &&
@@ -80,7 +92,14 @@ fun PosCheckoutScreen(
             Column {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
-                    title = { Text("Ringkasan & Bayar", fontWeight = FontWeight.Bold) },
+                    title = {
+                        Column {
+                            Text("Ringkasan & Bayar", fontWeight = FontWeight.Bold)
+                            if (cfg.enableTables && controller.tableNumber.isNotBlank()) {
+                                Text("Meja ${controller.tableNumber}", style = MaterialTheme.typography.labelSmall, color = AppColors.brand)
+                            }
+                        }
+                    },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
                 )
                 HorizontalDivider(thickness = 1.dp, color = AppColors.border)
@@ -96,7 +115,23 @@ fun PosCheckoutScreen(
                     ) {
                         if (cfg.enableOpenBill) {
                             OutlinedButton(
-                                onClick = { controller.submitOrder(activeOutletId, activeOutletName, true, "", 0L) { onSavedOpenBill() } },
+                                onClick = {
+                                    controller.submitOrder(activeOutletId, activeOutletName, true, "", 0L) { saved ->
+                                        if (cfg.enableKitchenTicket) {
+                                            scope.launch {
+                                                if (app.prefRepo.isAutoPrint()) {
+                                                    val mac = app.prefRepo.getPrinterMac()
+                                                    if (!ThermalPrinter.isConnected() && mac.isNotBlank()) ThermalPrinter.connect(ctx, mac)
+                                                    if (ThermalPrinter.isConnected()) {
+                                                        val items = app.orderRepo.itemsOf(saved.id)
+                                                        ThermalPrinter.send(ReceiptFormatter.buildEscPosKitchenTicket(app.prefRepo, saved, items))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        onSavedOpenBill()
+                                    }
+                                },
                                 enabled = cart.isNotEmpty(),
                                 shape = AppRd.card,
                                 border = BorderStroke(1.dp, AppColors.border),
@@ -134,7 +169,7 @@ fun PosCheckoutScreen(
                         cart.forEachIndexed { idx, item ->
                             if (idx > 0) HorizontalDivider(Modifier.padding(vertical = AppSp.sm), thickness = 1.dp, color = AppColors.border)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
+                                Column(Modifier.weight(1f).clickable { editingLine = item }) {
                                     Text(item.name, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
                                     val unitStr = if (cfg.enableUnits && item.unit.isNotBlank()) " ${item.unit}" else ""
                                     Text(
@@ -144,6 +179,8 @@ fun PosCheckoutScreen(
                                     )
                                     if (item.isWholesaleApplied) {
                                         Text("Harga grosir aktif", style = MaterialTheme.typography.labelSmall, color = AppColors.success)
+                                    } else if (item.manualUnitPrice != null && !item.isCustomAmount) {
+                                        Text("Harga diubah manual", style = MaterialTheme.typography.labelSmall, color = AppColors.info)
                                     }
                                     if (item.note.isNotBlank()) {
                                         Text("Catatan: ${item.note}", style = MaterialTheme.typography.labelSmall, color = AppColors.brand)
@@ -164,10 +201,17 @@ fun PosCheckoutScreen(
                                         IconButton(onClick = { controller.decrease(item.key) }, modifier = Modifier.size(32.dp)) {
                                             Icon(Icons.Default.Remove, null, Modifier.size(16.dp), tint = AppColors.ink)
                                         }
-                                        Text(item.qty.formatQty(), style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
+                                        Text(
+                                            item.qty.formatQty(),
+                                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clickable { editingLine = item }
+                                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
                                         IconButton(onClick = {
                                             if (item.isBundle) controller.addBundle(item.bundle!!, item.picks)
-                                            else if (item.product != null) controller.addProduct(item.product, null, item.note)
+                                            else if (item.product != null) controller.addProduct(item.product, stockMap[item.product.id], item.note)
                                             else controller.setQty(item.key, item.qty + 1.0)
                                         }, modifier = Modifier.size(32.dp)) {
                                             Icon(Icons.Default.Add, null, Modifier.size(16.dp), tint = AppColors.ink)
@@ -327,6 +371,25 @@ fun PosCheckoutScreen(
         }
     }
 
+    editingLine?.let { line ->
+        EditCartLineDialog(
+            item = line,
+            allowDecimal = cfg.enableDecimalQty,
+            canEditPrice = canNegotiate && !line.isBundle,
+            stock = line.product?.let { stockMap[it.id] },
+            onSave = { newQty, newPrice ->
+                controller.setQty(line.key, newQty, line.product?.let { stockMap[it.id] })
+                if (newPrice != null) controller.updateManualPrice(line.key, newPrice)
+                editingLine = null
+            },
+            onRemove = {
+                controller.remove(line.key)
+                editingLine = null
+            },
+            onDismiss = { editingLine = null }
+        )
+    }
+
     noteFor?.let { line ->
         var txt by remember { mutableStateOf(line.note) }
         AlertDialog(
@@ -366,6 +429,76 @@ fun PosCheckoutScreen(
             showMemberDlg = false
         }
     }
+}
+
+@Composable
+private fun EditCartLineDialog(
+    item: CartItem,
+    allowDecimal: Boolean,
+    canEditPrice: Boolean,
+    stock: OutletStockEntity?,
+    onSave: (Double, Long?) -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var qtyTxt by remember { mutableStateOf(item.qty.formatQty()) }
+    var priceTxt by remember { mutableStateOf(item.unitPrice.toString()) }
+    val presets = if (allowDecimal) listOf("0.5", "1", "1.5", "2", "5", "10") else listOf("1", "2", "5", "10", "20")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = AppColors.card,
+        title = { Text(item.name, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                if (item.product?.trackStock == true && stock != null) {
+                    Text("Stok tersedia: ${stock.stockQty.formatQty()} ${item.unit}", style = MaterialTheme.typography.labelSmall, color = AppColors.inkMuted)
+                }
+                OutlinedTextField(
+                    value = qtyTxt,
+                    onValueChange = { raw ->
+                        qtyTxt = if (allowDecimal) raw.filter { it.isDigit() || it == '.' }.take(7)
+                        else raw.filter { it.isDigit() }.take(5)
+                    },
+                    label = { Text("Jumlah (${item.unit})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = if (allowDecimal) KeyboardType.Decimal else KeyboardType.Number),
+                    singleLine = true,
+                    shape = AppRd.card,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                    items(presets) { p ->
+                        CleanFilterPill(label = p, selected = qtyTxt == p, onClick = { qtyTxt = p })
+                    }
+                }
+                if (canEditPrice) {
+                    OutlinedTextField(
+                        value = priceTxt,
+                        onValueChange = { priceTxt = it.filter { c -> c.isDigit() }.take(9) },
+                        label = { Text("Harga Satuan / Nego (Rp)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = AppRd.card,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val q = qtyTxt.toDoubleOrNull() ?: item.qty
+                val p = if (canEditPrice) priceTxt.toLongOrNull() else null
+                val finalP = if (p != null && p != item.unitPrice) p else null
+                onSave(q, finalP)
+            }) { Text("Simpan", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onRemove) { Text("Hapus", color = AppColors.danger) }
+                TextButton(onClick = onDismiss) { Text("Batal") }
+            }
+        }
+    )
 }
 
 @Composable

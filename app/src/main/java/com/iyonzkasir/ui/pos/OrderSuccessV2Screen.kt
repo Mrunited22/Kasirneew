@@ -33,6 +33,7 @@ fun OrderSuccessV2Screen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val cfg = BusinessConfigState.current
     var items by remember { mutableStateOf<List<OrderItemEntity>>(emptyList()) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
@@ -45,6 +46,9 @@ fun OrderSuccessV2Screen(
             if (!ThermalPrinter.isConnected() && mac.isNotBlank()) ThermalPrinter.connect(ctx, mac)
             if (ThermalPrinter.isConnected()) {
                 ThermalPrinter.send(ReceiptFormatter.buildEscPosOrder(app.prefRepo, outlet, order, items))
+                if (cfg.enableKitchenTicket) {
+                    ThermalPrinter.send(ReceiptFormatter.buildEscPosKitchenTicket(app.prefRepo, order, items))
+                }
             }
         }
     }
@@ -139,6 +143,28 @@ fun OrderSuccessV2Screen(
                 shape = AppRd.card,
                 modifier = Modifier.weight(1f).height(46.dp)
             ) { Icon(Icons.Default.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("WA") }
+        }
+
+        if (cfg.enableKitchenTicket) {
+            Spacer(Modifier.height(AppSp.sm))
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val mac = app.prefRepo.getPrinterMac()
+                        if (!ThermalPrinter.isConnected() && mac.isNotBlank()) ThermalPrinter.connect(ctx, mac)
+                        val ok = ThermalPrinter.isConnected() && ThermalPrinter.send(ReceiptFormatter.buildEscPosKitchenTicket(app.prefRepo, order, items))
+                        statusMsg = if (ok) "Tiket dapur terkirim ke printer" else (ThermalPrinter.lastError ?: "Printer belum tersambung")
+                    }
+                },
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = AppColors.card, contentColor = AppColors.ink),
+                border = BorderStroke(1.dp, AppColors.border),
+                shape = AppRd.card,
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Icon(Icons.Default.Restaurant, null, Modifier.size(16.dp), tint = AppColors.brand)
+                Spacer(Modifier.width(6.dp))
+                Text("Cetak Tiket ${cfg.processLabels().tabLabel}")
+            }
         }
 
         Spacer(Modifier.height(AppSp.md))

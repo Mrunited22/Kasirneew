@@ -1,5 +1,6 @@
 package com.iyonzkasir.ui.manage
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +25,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> Unit) {
+fun CatalogManageV2Screen(
+    app: AppContainer,
+    initialTab: Int = 0,
+    onOpenNoteImport: () -> Unit = {},
+    onBack: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val products by app.catalogRepo.products.collectAsState(initial = emptyList())
     val categories by app.catalogRepo.categories.collectAsState(initial = emptyList())
@@ -63,10 +69,17 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
                     actions = {
                         if (tab == 0 && canEditMenu) {
-                            TextButton(onClick = { showPresetDlg = true }) {
-                                Icon(Icons.Default.Storefront, null, Modifier.size(18.dp), tint = AppColors.brand)
+                            if (cfg.enableAiImport) {
+                                TextButton(onClick = onOpenNoteImport, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                    Icon(Icons.Default.DocumentScanner, null, Modifier.size(17.dp), tint = AppColors.brand)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Nota AI", color = AppColors.brand, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            TextButton(onClick = { showPresetDlg = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Icon(Icons.Default.Storefront, null, Modifier.size(17.dp), tint = AppColors.ink)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Sembako", color = AppColors.brand, fontWeight = FontWeight.Bold)
+                                Text("Sembako", color = AppColors.ink, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -132,13 +145,27 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
                 0 -> {
                     val list = products.filter { search.isBlank() || it.name.contains(search, true) || it.barcode.contains(search, true) }
                     if (list.isEmpty()) {
-                        EmptyPlaceholder(
-                            icon = Icons.Default.RestaurantMenu,
-                            title = "Belum ada produk",
-                            subtitle = "Tap + untuk tambah manual atau pakai Template Warung Sembako",
-                            actionLabel = if (canEditMenu) "Isi Template Sembako" else null,
-                            onAction = if (canEditMenu) { { showPresetDlg = true } } else null
-                        )
+                        Column(
+                            Modifier.fillMaxSize().padding(AppSp.lg),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            EmptyPlaceholder(
+                                icon = Icons.Default.RestaurantMenu,
+                                title = "Belum ada produk",
+                                subtitle = "Tambah manual (+), scan nota dengan Kamera AI, atau isi cepat Template Sembako",
+                                actionLabel = if (canEditMenu && cfg.enableAiImport) "Scan Nota / Daftar Harga AI" else if (canEditMenu) "Isi Template Sembako" else null,
+                                onAction = if (canEditMenu && cfg.enableAiImport) onOpenNoteImport else if (canEditMenu) { { showPresetDlg = true } } else null,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (canEditMenu && cfg.enableAiImport) {
+                                OutlinedButton(
+                                    onClick = { showPresetDlg = true },
+                                    border = BorderStroke(1.dp, AppColors.border),
+                                    shape = AppRd.card
+                                ) { Text("Atau Isi Template Sembako", color = AppColors.ink) }
+                            }
+                        }
                     } else LazyColumn(contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                         items(list, key = { it.id }) { p ->
                             CleanCard(Modifier.fillMaxWidth(), onClick = if (canEditMenu) { { editingProd = p; showProdDlg = true } } else null) {

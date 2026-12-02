@@ -10,12 +10,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -171,6 +181,13 @@ private fun RestoreFromAuthDialog(onDismiss: () -> Unit) {
     )
 }
 
+private data class ShellBarTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val badge: Int = 0
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusiness: () -> Unit) {
@@ -190,6 +207,7 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
         SessionManager.can(AppAccess.ORDERS) ||
         ((cfg.enableKasbon || cfg.enableMembersPoints) && SessionManager.can(AppAccess.KASBON)) ||
         SessionManager.can(AppAccess.WEB_ORDERS)
+    val canReport = SessionManager.can(AppAccess.REPORT)
     val canManage = SessionManager.canAny(
         AppAccess.MENU_MGMT, AppAccess.STOCK, AppAccess.EXPENSE, AppAccess.REPORT,
         AppAccess.SHIFT, AppAccess.MANAGE_TEAM, AppAccess.WEB_ORDERS, AppAccess.SETTINGS
@@ -199,20 +217,18 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
         canHome -> "tab_home"
         canPos -> "tab_pos"
         canAct -> "tab_activity"
+        canReport -> "tab_report"
         else -> "tab_manage"
     }
-    val tabRoutes = setOf("tab_home", "tab_pos", "tab_activity", "tab_manage")
+    val tabRoutes = setOf("tab_home", "tab_pos", "tab_activity", "tab_report", "tab_manage")
     val backStack by shellNav.currentBackStackEntryAsState()
     val curRoute = backStack?.destination?.route
     val pendingWeb by app.orderRepo.observePendingWebCount(SessionManager.viewingOutletId.ifBlank { "ALL" }).collectAsState(initial = 0)
 
-    val navItemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = AppColors.brand,
-        selectedTextColor = AppColors.brand,
-        indicatorColor = AppColors.brandSoft,
-        unselectedIconColor = AppColors.inkMuted,
-        unselectedTextColor = AppColors.inkMuted
-    )
+    fun goTab(route: String) {
+        if (route == "tab_activity") activitySection = null
+        shellNav.navigate(route) { popUpTo(startTab); launchSingleTop = true }
+    }
 
     Scaffold(
         containerColor = AppColors.canvas,
@@ -237,48 +253,46 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
         },
         bottomBar = {
             if (curRoute in tabRoutes) {
-                Column {
-                    HorizontalDivider(thickness = 1.dp, color = AppColors.border)
-                    NavigationBar(containerColor = AppColors.card, tonalElevation = 0.dp) {
-                        if (canHome) {
-                            NavigationBarItem(
-                                selected = curRoute == "tab_home",
-                                onClick = { shellNav.navigate("tab_home") { popUpTo(startTab); launchSingleTop = true } },
-                                icon = { Icon(Icons.Default.Home, null) },
-                                label = { Text("Beranda", fontWeight = if (curRoute == "tab_home") FontWeight.SemiBold else FontWeight.Normal) },
-                                colors = navItemColors
-                            )
-                        }
-                        if (canPos) {
-                            NavigationBarItem(
-                                selected = curRoute == "tab_pos",
-                                onClick = { shellNav.navigate("tab_pos") { popUpTo(startTab); launchSingleTop = true } },
-                                icon = { Icon(Icons.Default.PointOfSale, null) },
-                                label = { Text("Kasir", fontWeight = if (curRoute == "tab_pos") FontWeight.SemiBold else FontWeight.Normal) },
-                                colors = navItemColors
-                            )
-                        }
-                        if (canAct) {
-                            NavigationBarItem(
-                                selected = curRoute == "tab_activity",
-                                onClick = { activitySection = null; shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true } },
-                                icon = {
-                                    BadgedBox(badge = { if (pendingWeb > 0 && SessionManager.can(AppAccess.WEB_ORDERS)) Badge(containerColor = AppColors.brand) { Text("$pendingWeb") } }) {
-                                        Icon(Icons.Default.ReceiptLong, null)
-                                    }
-                                },
-                                label = { Text("Aktivitas", fontWeight = if (curRoute == "tab_activity") FontWeight.SemiBold else FontWeight.Normal) },
-                                colors = navItemColors
-                            )
-                        }
-                        if (canManage) {
-                            NavigationBarItem(
-                                selected = curRoute == "tab_manage",
-                                onClick = { shellNav.navigate("tab_manage") { popUpTo(startTab); launchSingleTop = true } },
-                                icon = { Icon(Icons.Default.Tune, null) },
-                                label = { Text("Kelola", fontWeight = if (curRoute == "tab_manage") FontWeight.SemiBold else FontWeight.Normal) },
-                                colors = navItemColors
-                            )
+                val leftTabs = buildList {
+                    if (canHome) add(ShellBarTab("tab_home", "Beranda", Icons.Default.Home))
+                    if (canAct) {
+                        val b = if (SessionManager.can(AppAccess.WEB_ORDERS)) pendingWeb else 0
+                        add(ShellBarTab("tab_activity", "Aktivitas", Icons.Default.ReceiptLong, b))
+                    }
+                }
+                val rightTabs = buildList {
+                    if (canReport) add(ShellBarTab("tab_report", "Laporan", Icons.Default.BarChart))
+                    if (canManage) add(ShellBarTab("tab_manage", "Kelola", Icons.Default.Tune))
+                }
+
+                if (canPos) {
+                    RaisedCenterBottomBar(
+                        leftTabs = leftTabs,
+                        rightTabs = rightTabs,
+                        currentRoute = curRoute,
+                        onSelectTab = ::goTab,
+                        onOpenPos = { goTab("tab_pos") }
+                    )
+                } else {
+                    val flat = leftTabs + rightTabs
+                    Column {
+                        HorizontalDivider(thickness = 1.dp, color = AppColors.border)
+                        NavigationBar(containerColor = AppColors.card, tonalElevation = 0.dp) {
+                            flat.forEach { t ->
+                                val sel = curRoute == t.route
+                                NavigationBarItem(
+                                    selected = sel,
+                                    onClick = { goTab(t.route) },
+                                    icon = {
+                                        if (t.badge > 0) {
+                                            BadgedBox(badge = { Badge(containerColor = AppColors.brand) { Text("${t.badge}") } }) {
+                                                Icon(t.icon, null)
+                                            }
+                                        } else Icon(t.icon, null)
+                                    },
+                                    label = { Text(t.label, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal) }
+                                )
+                            }
                         }
                     }
                 }
@@ -297,12 +311,16 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
             composable("tab_home") {
                 HomeV2Screen(
                     app = app,
-                    onOpenPos = { shellNav.navigate("tab_pos") { popUpTo(startTab); launchSingleTop = true } },
+                    onOpenPos = { goTab("tab_pos") },
                     onOpenKitchen = { activitySection = ActivitySection.KITCHEN; shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true } },
+                    onOpenOpenBills = { activitySection = ActivitySection.ORDERS; shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true } },
                     onOpenExpense = { shellNav.navigate("manage_expense") },
                     onOpenKasbon = { activitySection = ActivitySection.KASBON; shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true } },
                     onOpenWebOrders = { activitySection = ActivitySection.WEB; shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true } },
-                    onOpenReport = { shellNav.navigate("manage_report") },
+                    onOpenReport = { if (canReport) goTab("tab_report") else shellNav.navigate("manage_report") },
+                    onOpenStock = { shellNav.navigate("manage_catalog/2") },
+                    onOpenShift = { shellNav.navigate("manage_shift") },
+                    onOpenNoteImport = { shellNav.navigate("manage_note_import") },
                     onSwitchUser = { SessionManager.logoutStaff(ctx); onSwitchUser() }
                 )
             }
@@ -313,6 +331,9 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
                 ActivityHubV2Screen(app, initialSection = activitySection) { orderId ->
                     posController.loadOpenBill(orderId); shellNav.navigate("pos_checkout")
                 }
+            }
+            composable("tab_report") {
+                ReportV2Screen(app, showBack = false) { goTab("tab_home") }
             }
             composable("tab_manage") {
                 ManageHubV2Screen(
@@ -351,12 +372,17 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
             }
             composable("manage_business_settings") { BusinessSettingsScreen(app) { shellNav.popBackStack() } }
             composable("manage_catalog/{tab}", arguments = listOf(navArgument("tab") { type = NavType.IntType })) { e ->
-                CatalogManageV2Screen(app, e.arguments?.getInt("tab") ?: 0) { shellNav.popBackStack() }
+                CatalogManageV2Screen(
+                    app = app,
+                    initialTab = e.arguments?.getInt("tab") ?: 0,
+                    onOpenNoteImport = { shellNav.navigate("manage_note_import") },
+                    onBack = { shellNav.popBackStack() }
+                )
             }
             composable("manage_note_import") { NoteImportScreen(app) { shellNav.popBackStack() } }
             composable("manage_bundles") { BundleManageV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_expense") { ExpenseV2Screen(app) { shellNav.popBackStack() } }
-            composable("manage_report") { ReportV2Screen(app) { shellNav.popBackStack() } }
+            composable("manage_report") { ReportV2Screen(app, showBack = true) { shellNav.popBackStack() } }
             composable("manage_shift") { ShiftV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_team") { TeamManageV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_web_store") { WebStoreV2Screen(app) { shellNav.popBackStack() } }
@@ -364,5 +390,122 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
             composable("manage_theme_backup") { ThemeAndBackupV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_audit") { AuditLogV2Screen(app) { shellNav.popBackStack() } }
         }
+    }
+}
+
+@Composable
+private fun RaisedCenterBottomBar(
+    leftTabs: List<ShellBarTab>,
+    rightTabs: List<ShellBarTab>,
+    currentRoute: String?,
+    onSelectTab: (String) -> Unit,
+    onOpenPos: () -> Unit
+) {
+    val isPosActive = currentRoute == "tab_pos"
+    val brand = AppColors.brand
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .height(82.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(64.dp),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            color = AppColors.card,
+            border = BorderStroke(1.dp, AppColors.border),
+            shadowElevation = 6.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leftTabs.forEach { t ->
+                    BottomBarSlot(t, currentRoute == t.route, Modifier.weight(1f)) { onSelectTab(t.route) }
+                }
+                // Ruang tengah di bawah tombol Kasir timbul
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Text(
+                        "Kasir",
+                        modifier = Modifier.padding(bottom = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isPosActive) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isPosActive) brand else AppColors.inkMuted
+                    )
+                }
+                rightTabs.forEach { t ->
+                    BottomBarSlot(t, currentRoute == t.route, Modifier.weight(1f)) { onSelectTab(t.route) }
+                }
+            }
+        }
+
+        // Tombol Tengah Timbul "Kasir"
+        Surface(
+            onClick = onOpenPos,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .size(58.dp),
+            shape = CircleShape,
+            color = if (isPosActive) brand else AppColors.card,
+            border = BorderStroke(2.dp, if (isPosActive) AppColors.card else AppColors.border),
+            shadowElevation = 6.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                val ringColor = if (isPosActive) Color.White.copy(alpha = 0.16f) else brand.copy(alpha = 0.10f)
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(ringColor, radius = size.width * 0.34f, style = Stroke(width = 4.dp.toPx()))
+                }
+                Icon(
+                    Icons.Default.PointOfSale,
+                    contentDescription = "Kasir",
+                    tint = if (isPosActive) Color.White else brand,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBarSlot(
+    tab: ShellBarTab,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val tint = if (selected) AppColors.brand else AppColors.inkMuted
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (tab.badge > 0) {
+            BadgedBox(badge = { Badge(containerColor = AppColors.brand) { Text("${tab.badge}") } }) {
+                Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(22.dp))
+            }
+        } else {
+            Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            tab.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = tint,
+            maxLines = 1
+        )
     }
 }

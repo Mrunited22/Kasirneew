@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportV2Screen(app: AppContainer, onBack: () -> Unit) {
+fun ReportV2Screen(app: AppContainer, showBack: Boolean = true, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val user by SessionManager.userState
@@ -82,7 +82,11 @@ fun ReportV2Screen(app: AppContainer, onBack: () -> Unit) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
                     title = { Text("Laporan Penjualan", fontWeight = FontWeight.Bold) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
+                    navigationIcon = {
+                        if (showBack) {
+                            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) }
+                        }
+                    },
                     actions = { IconButton(onClick = { csvLauncher.launch("laporan-iyonzkasir.csv") }) { Icon(Icons.Default.FileDownload, "Export CSV", tint = AppColors.brand) } }
                 )
                 HorizontalDivider(thickness = 1.dp, color = AppColors.border)
