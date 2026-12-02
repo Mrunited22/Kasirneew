@@ -88,6 +88,7 @@ class PosV2Controller(private val app: AppContainer) {
     var editingOrderId by mutableStateOf<String?>(null)
     var editingReceiptCode by mutableStateOf("")
     var editingKitchenStatus by mutableStateOf<String?>(null)
+    var editingQueueNumber by mutableIntStateOf(0)
     var searchQuery by mutableStateOf("")
     var categoryFilter by mutableStateOf<String?>(null)
     var discountType by mutableStateOf("NONE")
@@ -99,6 +100,7 @@ class PosV2Controller(private val app: AppContainer) {
     var pointsToRedeem by mutableStateOf(0)
     var taxPercent by mutableIntStateOf(0)
     var barcodeNotice by mutableStateOf<String?>(null)
+    var unknownBarcode by mutableStateOf<String?>(null)
     var activePayments by mutableStateOf(PaymentMethod.entries.map { it.id }.toSet())
     var soundEnabled by mutableStateOf(true)
 
@@ -133,7 +135,7 @@ class PosV2Controller(private val app: AppContainer) {
     }
 
     fun addProduct(p: ProductEntity, stock: OutletStockEntity?, note: String = "") {
-        val availFlag = stock?.available ?: p.available
+        val availFlag = p.available && (stock?.available ?: true)
         if (!availFlag) { barcodeNotice = "${p.name} sedang habis"; return }
         val key = "P:${p.id}|$note"
         val curInCart = _cart.value.values.filter { !it.isBundle && it.product?.id == p.id }.sumOf { it.qty }
@@ -185,12 +187,15 @@ class PosV2Controller(private val app: AppContainer) {
     }
 
     fun scanBarcode(code: String, stocksMap: Map<String, OutletStockEntity>) {
+        val clean = code.trim()
         scope.launch {
-            val found = app.catalogRepo.getByBarcode(code)
+            val found = app.catalogRepo.getByBarcode(clean)
             if (found == null) {
-                barcodeNotice = "Barcode '$code' tidak ditemukan"
+                barcodeNotice = "Barcode '$clean' belum terdaftar"
+                unknownBarcode = clean
                 if (soundEnabled) AppSound.playError()
             } else {
+                unknownBarcode = null
                 addProduct(found, stocksMap[found.id])
                 barcodeNotice = "✓ ${found.name} ditambahkan"
             }
@@ -225,9 +230,9 @@ class PosV2Controller(private val app: AppContainer) {
 
     fun resetOrder() {
         orderType = OrderType.DINE_IN.id; tableNumber = ""; customerName = ""
-        editingOrderId = null; editingReceiptCode = ""; editingKitchenStatus = null
+        editingOrderId = null; editingReceiptCode = ""; editingKitchenStatus = null; editingQueueNumber = 0
         discountType = "NONE"; discountValue = 0L
-        clearVoucher(); selectedMember = null; pointsToRedeem = 0; barcodeNotice = null
+        clearVoucher(); selectedMember = null; pointsToRedeem = 0; barcodeNotice = null; unknownBarcode = null
         _cart.value = emptyMap(); refreshPrefs()
     }
 
@@ -238,6 +243,7 @@ class PosV2Controller(private val app: AppContainer) {
             orderType = order.orderType; tableNumber = order.tableNumber
             customerName = order.customerName; editingOrderId = order.id
             editingReceiptCode = order.receiptCode; editingKitchenStatus = order.kitchenStatus
+            editingQueueNumber = order.queueNumber
             discountType = order.discountType
             discountValue = order.discountValue; voucherCode = order.voucherCode
             voucherAmount = order.voucherAmount; taxPercent = order.taxPercent
@@ -282,7 +288,9 @@ class PosV2Controller(private val app: AppContainer) {
             val taxAmt = calcTax(taxable)
             val total = taxable + taxAmt
             val orderId = editingOrderId ?: newUuid()
-            val queueNo = if (app.prefRepo.isQueueEnabled()) app.orderRepo.nextQueueNumber(outletId) else 0
+            val queueNo = if (editingQueueNumber > 0) editingQueueNumber
+            else if (app.prefRepo.isQueueEnabled()) app.orderRepo.nextQueueNumber(outletId)
+            else 0
             val u = SessionManager.currentUser
             val shiftId = if (!isOpenBill) app.shiftRepo.getActive(outletId)?.id.orEmpty() else ""
 

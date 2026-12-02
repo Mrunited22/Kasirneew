@@ -173,7 +173,6 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
     val user by SessionManager.userState
     val shellNav = rememberNavController()
     val posController = remember(app) { PosV2Controller(app) }
-    var lastPaidOrder by remember { mutableStateOf<OrderEntity?>(null) }
     var activitySection by remember { mutableStateOf<ActivitySection?>(null) }
 
     LaunchedEffect(Unit) { app.startRealtimeListeners(); app.triggerSyncInBackground() }
@@ -310,6 +309,7 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
                 ManageHubV2Screen(
                     app = app,
                     onOpenCatalog = { tab -> shellNav.navigate("manage_catalog/$tab") },
+                    onOpenNoteImport = { shellNav.navigate("manage_note_import") },
                     onOpenBundles = { shellNav.navigate("manage_bundles") },
                     onOpenExpense = { shellNav.navigate("manage_expense") },
                     onOpenReport = { shellNav.navigate("manage_report") },
@@ -328,19 +328,21 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
                     app = app, controller = posController,
                     onBack = { shellNav.popBackStack() },
                     onPaid = { order ->
-                        lastPaidOrder = order
-                        shellNav.navigate("pos_success") { popUpTo("pos_checkout") { inclusive = true } }
+                        shellNav.navigate("pos_success/${order.id}") { popUpTo("pos_checkout") { inclusive = true } }
                     },
                     onSavedOpenBill = { shellNav.popBackStack() }
                 )
             }
-            composable("pos_success") {
-                val order = lastPaidOrder
-                if (order != null) OrderSuccessV2Screen(app, order) { shellNav.popBackStack() }
+            composable("pos_success/{orderId}", arguments = listOf(navArgument("orderId") { type = NavType.StringType })) { e ->
+                val orderId = e.arguments?.getString("orderId").orEmpty()
+                var order by remember(orderId) { mutableStateOf<OrderEntity?>(null) }
+                LaunchedEffect(orderId) { order = app.orderRepo.getOrder(orderId) }
+                order?.let { OrderSuccessV2Screen(app, it) { shellNav.popBackStack() } }
             }
             composable("manage_catalog/{tab}", arguments = listOf(navArgument("tab") { type = NavType.IntType })) { e ->
                 CatalogManageV2Screen(app, e.arguments?.getInt("tab") ?: 0) { shellNav.popBackStack() }
             }
+            composable("manage_note_import") { NoteImportScreen(app) { shellNav.popBackStack() } }
             composable("manage_bundles") { BundleManageV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_expense") { ExpenseV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_report") { ReportV2Screen(app) { shellNav.popBackStack() } }

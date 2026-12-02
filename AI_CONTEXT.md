@@ -3,7 +3,7 @@
 ## Dev & Build Environment
 - **Coding:** GitHub Codespaces (tanpa Android Studio lokal / tanpa Compose Preview)
 - **Build APK:** GitHub Actions CI (`Mrunited22/Kasirkubaru`, branch `main`)
-- **Terminal Check:** `./gradlew compileDebugKotlin`
+- **Terminal Check:** `./gradlew compileDebugKotlin` (jika tersedia)
 - **Firebase:** Project `iyonzkasirv2` (Spark Plan), Web Menu Live `https://iyonzkasirv2.web.app`
 
 ## Tech Stack
@@ -11,6 +11,7 @@
 - Room DB 2.6.1 (KSP), WorkManager, OkHttp 4.12.0
 - CameraX 1.4.2 + ML Kit Barcode 17.3.0, Bluetooth ESC/POS (`ThermalPrinter`)
 - Firebase Auth (Email + Google Credential Manager), Firestore, Crashlytics
+- Gemini REST API (`NoteImportHelper`) + Android Speech Recognizer
 - Web Menu: `web/index.html` (vanilla HTML/JS/CSS + Firestore)
 
 ## Design System (Clean Warm Bone-White & Stone Grey)
@@ -24,7 +25,7 @@
 ## Arsitektur & Konvensi
 - **DI:** Manual via `AppContainer` di `IyonzApp` (tanpa Hilt).
 - **Auth 2 Lapis:** `SessionManager` (`businessId`, `deviceOutletId`, `viewingOutletId`, `ActiveSessionUser`), `AppAccess` (RBAC checklist), `PinHasher` + `PinLockGuard`.
-- **Offline-First Sync:** Semua tabel punya `syncStatus` (`PENDING`/`SYNCED`). `SyncCoordinator` push/pull ke Firestore `businesses/{uid}/...` dan `stores/{slug}/...`. Foto produk/paket dikompres Base64 via `ImageHelper`.
+- **Offline-First Sync:** Semua tabel punya `syncStatus` (`PENDING`/`SYNCED`). `SyncCoordinator` push/pull ke Firestore `businesses/{uid}/...` dan `stores/{slug}/...`. Foto produk/paket dikompres Base64 via `ImageHelper`. Gemini API Key disimpan lokal di `LocalPrefEntity` (tidak di-sync).
 
 ## Database (`IyonzDatabase` - 20 Entities)
 - Team: `OutletEntity`, `StaffEntity`, `AuditEntryEntity`, `LocalPrefEntity`
@@ -38,8 +39,8 @@
 ## Navigasi (`MainActivity.kt`)
 - Root: `auth`, `device_outlet`, `pin`, `main`
 - Tabs: `tab_home`, `tab_pos`, `tab_activity`, `tab_manage`
-- Sub-routes: `pos_checkout`, `pos_success`, `manage_catalog/{tab}`, `manage_bundles`, `manage_expense`, `manage_report`, `manage_shift`, `manage_team`, `manage_web_store`, `manage_printer`, `manage_theme_backup`, `manage_audit`
+- Sub-routes: `pos_checkout`, `pos_success/{orderId}`, `manage_catalog/{tab}`, `manage_note_import`, `manage_bundles`, `manage_expense`, `manage_report`, `manage_shift`, `manage_team`, `manage_web_store`, `manage_printer`, `manage_theme_backup`, `manage_audit`
 
-## Status UI/UX Polish
-- [x] Gelombang 1: `Theme.kt`, `MainActivity.kt`, `StaffPinScreen.kt`, `HomeV2Screen.kt`, `PosV2State.kt`, `PosV2Screen.kt`, `PosCheckoutScreen.kt`
-- [ ] Gelombang 2: `OrderSuccessV2Screen`, `ActivityHubV2Screen`, `KitchenV2Screen`, `OrdersHistoryV2Screen`, `KasbonAndCrmV2Screen`, `WebOrdersV2Screen`, `ManageHubV2Screen`, `CatalogManageV2Screen`, `CatalogDialogs`, `BundleManageV2Screen`, `ExpenseV2Screen`, `ReportV2Screen`, `ShiftV2Screen`, `TeamManageV2Screen`, `WebStoreV2Screen`, `SettingsAndBackupV2Screen`, `AuthEntryScreen`, `DeviceOutletPickerScreen`
+## Status UI/UX Polish & Fitur
+- [x] Gelombang 1 & 2 Selesai 100%
+- [x] Fitur Warung Sembako (Preset Sembako, Auto-Lookup Barcode, Tambah Cepat POS, Import Nota/Foto/Suara AI)

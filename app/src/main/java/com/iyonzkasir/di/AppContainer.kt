@@ -9,6 +9,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CopyOnWriteArrayList
 
 class AppContainer(private val appContext: Context) {
     val db: IyonzDatabase by lazy { IyonzDatabase.get(appContext) }
@@ -32,7 +33,7 @@ class AppContainer(private val appContext: Context) {
     private val _syncError = MutableStateFlow<String?>(null)
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
-    private val listeners = mutableListOf<CloudListenerHandle>()
+    private val listeners = CopyOnWriteArrayList<CloudListenerHandle>()
 
     suspend fun loadInitialPreferences() {
         SessionManager.initFromPrefs(appContext)
@@ -93,7 +94,7 @@ class AppContainer(private val appContext: Context) {
 
         ioScope.launch {
             val slug = prefRepo.getWebSlug()
-            if (slug.isNotBlank()) {
+            if (slug.isNotBlank() && SessionManager.businessId == bizId) {
                 listeners += gateway.listenWebOrders(slug, bizId) { webOrders ->
                     ioScope.launch { db.webOrderDao().upsertAll(webOrders) }
                 }

@@ -27,6 +27,7 @@ private data class ManageMenuRow(val title: String, val sub: String, val icon: I
 fun ManageHubV2Screen(
     app: AppContainer,
     onOpenCatalog: (Int) -> Unit,
+    onOpenNoteImport: () -> Unit,
     onOpenBundles: () -> Unit,
     onOpenExpense: () -> Unit,
     onOpenReport: () -> Unit,
@@ -46,7 +47,8 @@ fun ManageHubV2Screen(
     val rows = remember(user) {
         buildList {
             if (SessionManager.can(AppAccess.MENU_MGMT)) {
-                add(ManageMenuRow("Produk & Kategori", "Atur menu, harga & foto produk", Icons.Default.RestaurantMenu) { onOpenCatalog(0) })
+                add(ManageMenuRow("Produk & Kategori", "Atur menu, sembako, harga & foto", Icons.Default.RestaurantMenu) { onOpenCatalog(0) })
+                add(ManageMenuRow("Import AI (Nota / Foto / Suara)", "Scan kertas nota atau dikte barang otomatis", Icons.Default.DocumentScanner, onOpenNoteImport))
                 add(ManageMenuRow("Paket Hemat / Bundling", "Buat menu paket combo promo", Icons.Default.CardGiftcard, onOpenBundles))
             }
             if (SessionManager.can(AppAccess.STOCK)) {
@@ -69,7 +71,7 @@ fun ManageHubV2Screen(
             }
             if (SessionManager.can(AppAccess.SETTINGS)) {
                 add(ManageMenuRow("Printer, Struk & Pajak", "Bluetooth 58/80mm & PPN default", Icons.Default.Print, onOpenPrinter))
-                add(ManageMenuRow("Tema & Backup (.iyonz)", "Mode gelap, warna & backup data", Icons.Default.Palette, onOpenThemeBackup))
+                add(ManageMenuRow("Tema, AI Key & Backup", "Mode gelap, Gemini API Key & .iyonz", Icons.Default.Palette, onOpenThemeBackup))
             }
             if (user?.isOwner == true) {
                 add(ManageMenuRow("Catatan Audit", "Riwayat void, koreksi stok & hapus", Icons.Default.FactCheck, onOpenAudit))

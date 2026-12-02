@@ -41,6 +41,9 @@ class PrefRepository(private val dao: LocalPrefDao) {
     suspend fun getLastBackupTs() = get(K_LAST_BACKUP, "0").toLongOrNull() ?: 0L
     suspend fun setLastBackupTs(ts: Long) = set(K_LAST_BACKUP, ts.toString())
 
+    suspend fun getGeminiApiKey() = get(K_GEMINI_API_KEY, "")
+    suspend fun setGeminiApiKey(v: String) = set(K_GEMINI_API_KEY, v.trim())
+
     suspend fun isReceiptFlag(key: String, default: Boolean = true) = get(key, if (default) "1" else "0") == "1"
     suspend fun setReceiptFlag(key: String, v: Boolean) = set(key, if (v) "1" else "0")
 
@@ -59,6 +62,7 @@ class PrefRepository(private val dao: LocalPrefDao) {
         const val K_WEB_SLUG = "v2_web_slug"
         const val K_LAST_SYNC = "v2_last_sync"
         const val K_LAST_BACKUP = "v2_last_backup"
+        const val K_GEMINI_API_KEY = "v2_gemini_api_key"
         const val R_ADDRESS = "v2_r_address"
         const val R_PHONE = "v2_r_phone"
         const val R_STAFF = "v2_r_staff"

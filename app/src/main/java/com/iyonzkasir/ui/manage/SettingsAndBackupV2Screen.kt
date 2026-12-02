@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.iyonzkasir.core.*
@@ -194,10 +195,14 @@ fun ThemeAndBackupV2Screen(app: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(AppThemeState.mode) }
     var preset by remember { mutableStateOf(AppThemeState.preset) }
+    var geminiKey by remember { mutableStateOf("") }
+    var showGeminiKey by remember { mutableStateOf(false) }
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
     var pendingMode by remember { mutableStateOf("") }
     var pwd by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) { geminiKey = app.prefRepo.getGeminiApiKey() }
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) { pendingUri = uri; pendingMode = "backup"; pwd = "" }
@@ -212,7 +217,7 @@ fun ThemeAndBackupV2Screen(app: AppContainer, onBack: () -> Unit) {
             Column {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
-                    title = { Text("Tema & Backup Data", fontWeight = FontWeight.Bold) },
+                    title = { Text("Tema, AI & Backup", fontWeight = FontWeight.Bold) },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
                 )
                 HorizontalDivider(thickness = 1.dp, color = AppColors.border)
@@ -252,6 +257,58 @@ fun ThemeAndBackupV2Screen(app: AppContainer, onBack: () -> Unit) {
                                     .clickable { preset = p; AppThemeState.updatePreset(p); scope.launch { app.prefRepo.setBrandPreset(p) } },
                                 contentAlignment = Alignment.Center
                             ) { if (preset == p) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
+                }
+            }
+
+            CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
+                Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                    Text("AI IMPORT NOTA (GEMINI API KEY LOKAL)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    Text(
+                        "Tersimpan hanya di HP ini (tidak dikirim ke cloud usaha). Buat key gratis di aistudio.google.com",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.inkMuted
+                    )
+                    OutlinedTextField(
+                        value = geminiKey,
+                        onValueChange = { geminiKey = it },
+                        label = { Text("Gemini API Key") },
+                        placeholder = { Text("AIzaSy...") },
+                        singleLine = true,
+                        visualTransformation = if (showGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showGeminiKey = !showGeminiKey }) {
+                                Icon(if (showGeminiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                            }
+                        },
+                        shape = AppRd.card,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    app.prefRepo.setGeminiApiKey(geminiKey)
+                                    msg = "✅ Gemini API Key disimpan di perangkat"
+                                }
+                            },
+                            shape = AppRd.card,
+                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.brand),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Simpan Key", fontWeight = FontWeight.Bold) }
+                        if (geminiKey.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    geminiKey = ""
+                                    scope.launch {
+                                        app.prefRepo.setGeminiApiKey("")
+                                        msg = "API Key dihapus dari perangkat"
+                                    }
+                                },
+                                shape = AppRd.card,
+                                border = BorderStroke(1.dp, AppColors.border)
+                            ) { Text("Hapus", color = AppColors.danger) }
                         }
                     }
                 }

@@ -46,6 +46,7 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
     var showProdDlg by remember { mutableStateOf(false) }
     var editingCat by remember { mutableStateOf<CategoryEntity?>(null) }
     var showCatDlg by remember { mutableStateOf(false) }
+    var showPresetDlg by remember { mutableStateOf(false) }
     var stockTarget by remember { mutableStateOf<ProductEntity?>(null) }
 
     val canEditMenu = SessionManager.can(AppAccess.MENU_MGMT)
@@ -58,7 +59,16 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
                     title = { Text("Produk, Kategori & Stok", fontWeight = FontWeight.Bold) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
+                    actions = {
+                        if (tab == 0 && canEditMenu) {
+                            TextButton(onClick = { showPresetDlg = true }) {
+                                Icon(Icons.Default.Storefront, null, Modifier.size(18.dp), tint = AppColors.brand)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Sembako", color = AppColors.brand, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 )
                 Surface(color = AppColors.card) {
                     Row(
@@ -119,9 +129,16 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
             }
             when (tab) {
                 0 -> {
-                    val list = products.filter { search.isBlank() || it.name.contains(search, true) }
-                    if (list.isEmpty()) EmptyPlaceholder(Icons.Default.RestaurantMenu, "Belum ada produk", "Tap + untuk tambah menu pertama")
-                    else LazyColumn(contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
+                    val list = products.filter { search.isBlank() || it.name.contains(search, true) || it.barcode.contains(search, true) }
+                    if (list.isEmpty()) {
+                        EmptyPlaceholder(
+                            icon = Icons.Default.RestaurantMenu,
+                            title = "Belum ada produk",
+                            subtitle = "Tap + untuk tambah manual atau pakai Template Warung Sembako",
+                            actionLabel = if (canEditMenu) "Isi Template Sembako" else null,
+                            onAction = if (canEditMenu) { { showPresetDlg = true } } else null
+                        )
+                    } else LazyColumn(contentPadding = PaddingValues(start = AppSp.md, end = AppSp.md, bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                         items(list, key = { it.id }) { p ->
                             CleanCard(Modifier.fillMaxWidth(), onClick = if (canEditMenu) { { editingProd = p; showProdDlg = true } } else null) {
                                 Row(Modifier.padding(AppSp.md), verticalAlignment = Alignment.CenterVertically) {
@@ -185,5 +202,6 @@ fun CatalogManageV2Screen(app: AppContainer, initialTab: Int = 0, onBack: () -> 
 
     if (showProdDlg) ProductEditorDlg(app, editingProd, categories, onDismiss = { showProdDlg = false })
     if (showCatDlg) CategoryEditorDlg(app, editingCat, onDismiss = { showCatDlg = false })
+    if (showPresetDlg) SembakoPresetDialog(app, categories, products, onDismiss = { showPresetDlg = false })
     stockTarget?.let { prod -> StockAdjustDlg(app, activeOutletId, prod, stockMap[prod.id], onDismiss = { stockTarget = null }) }
 }

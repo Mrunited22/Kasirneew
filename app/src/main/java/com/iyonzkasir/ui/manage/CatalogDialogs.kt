@@ -6,15 +6,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,10 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.iyonzkasir.core.*
 import com.iyonzkasir.data.local.*
+import com.iyonzkasir.data.remote.BarcodeLookupHelper
 import com.iyonzkasir.data.remote.ImageHelper
 import com.iyonzkasir.di.AppContainer
 import com.iyonzkasir.hardware.BarcodeScannerDialog
@@ -47,40 +52,77 @@ fun ProductEditorDlg(app: AppContainer, initial: ProductEntity?, categories: Lis
     var trackStock by remember { mutableStateOf(initial?.trackStock ?: false) }
     var localPath by remember { mutableStateOf(initial?.localPhotoPath) }
     var showScan by remember { mutableStateOf(false) }
+    var lookingUp by remember { mutableStateOf(false) }
+    var lookupMsg by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { ImageHelper.savePickedPhoto(ctx, uri, "prod")?.let { localPath = it } }
     }
 
+    fun runBarcodeLookup(code: String) {
+        if (code.trim().length < 8) return
+        lookingUp = true
+        lookupMsg = "Mencari info barcode..."
+        scope.launch {
+            val info = BarcodeLookupHelper.lookup(code)
+            lookingUp = false
+            if (info != null) {
+                if (name.isBlank()) name = info.name
+                val matched = categories.firstOrNull { it.name.equals(info.suggestedCategory, ignoreCase = true) }
+                if (matched != null) {
+                    catId = matched.id
+                    catName = matched.name
+                }
+                lookupMsg = "✓ ${info.source}: ${info.name}"
+            } else {
+                lookupMsg = "Barcode belum ada di database online"
+            }
+        }
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss, title = { Text(if (initial == null) "Produk Baru" else "Edit Produk") },
+        onDismissRequest = onDismiss,
+        containerColor = AppColors.card,
+        title = { Text(if (initial == null) "Produk Baru" else "Edit Produk", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
                 if (localPath != null || initial?.remotePhotoUrl != null) {
                     MenuPhotoBox(localPath, initial?.remotePhotoUrl, modifier = Modifier.fillMaxWidth().height(120.dp).clip(AppRd.card))
                 }
-                OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, shape = AppRd.card, modifier = Modifier.fillMaxWidth()) {
                     Text(if (localPath == null) "Pilih Foto Produk" else "Ganti Foto")
                 }
-                OutlinedTextField(name, { name = it; err = null }, label = { Text("Nama Produk *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(barcode, { barcode = it.take(40); err = null }, label = { Text("Barcode (opsional)") }, singleLine = true, shape = AppRd.card, modifier = Modifier.weight(1f))
+                    if (lookingUp) {
+                        CircularProgressIndicator(Modifier.padding(horizontal = 8.dp).size(20.dp), strokeWidth = 2.dp, color = AppColors.brand)
+                    } else {
+                        if (barcode.trim().length >= 8) {
+                            IconButton(onClick = { runBarcodeLookup(barcode) }) { Icon(Icons.Default.Search, "Cari Info Barcode", tint = AppColors.ink) }
+                        }
+                        IconButton(onClick = { showScan = true }) { Icon(Icons.Default.QrCodeScanner, "Scan", tint = AppColors.brand) }
+                    }
+                }
+                lookupMsg?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = AppColors.brand, fontWeight = FontWeight.Medium) }
+                OutlinedTextField(name, { name = it; err = null }, label = { Text("Nama Produk *") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(priceTxt, { priceTxt = it.filter { c -> c.isDigit() }.take(9) }, enabled = canEditPrice,
-                    label = { Text("Harga Jual *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    label = { Text("Harga Jual *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 if (canSeeCost) {
                     OutlinedTextField(costTxt, { costTxt = it.filter { c -> c.isDigit() }.take(9) }, enabled = canEditPrice,
-                        label = { Text("Harga Modal / HPP (opsional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                        label = { Text("Harga Modal / HPP (opsional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 }
                 if (categories.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        categories.take(3).forEach { c -> FilterChip(selected = catName == c.name, onClick = { catId = c.id; catName = c.name }, label = { Text(c.name) }) }
+                    Text("Kategori", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
+                        items(categories, key = { it.id }) { c ->
+                            CleanFilterPill(label = c.name, selected = catName == c.name, onClick = { catId = c.id; catName = c.name })
+                        }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(barcode, { barcode = it.take(40); err = null }, label = { Text("Barcode (opsional)") }, singleLine = true, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { showScan = true }) { Icon(Icons.Default.QrCodeScanner, null, tint = AppColors.brand) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Lacak Stok Per Cabang", Modifier.weight(1f)); Switch(checked = trackStock, onCheckedChange = { trackStock = it })
+                    Text("Lacak Stok Per Cabang", Modifier.weight(1f), color = AppColors.ink)
+                    Switch(checked = trackStock, onCheckedChange = { trackStock = it })
                 }
                 err?.let { Text(it, color = AppColors.danger, style = MaterialTheme.typography.bodySmall) }
             }
@@ -98,26 +140,38 @@ fun ProductEditorDlg(app: AppContainer, initial: ProductEntity?, categories: Lis
                     )
                     app.catalogRepo.saveProduct(prod); app.triggerSyncInBackground(); onDismiss()
                 }
-            }) { Text("Simpan") }
+            }) { Text("Simpan", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
-    if (showScan) BarcodeScannerDialog(onResult = { barcode = it; showScan = false }, onDismiss = { showScan = false })
+    if (showScan) {
+        BarcodeScannerDialog(
+            onResult = { code ->
+                barcode = code
+                showScan = false
+                runBarcodeLookup(code)
+            },
+            onDismiss = { showScan = false }
+        )
+    }
 }
+
 @Composable
 fun CategoryEditorDlg(app: AppContainer, initial: CategoryEntity?, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var color by remember { mutableStateOf(initial?.colorHex ?: CATEGORY_COLORS.first()) }
     AlertDialog(
-        onDismissRequest = onDismiss, title = { Text(if (initial == null) "Kategori Baru" else "Edit Kategori") },
+        onDismissRequest = onDismiss,
+        containerColor = AppColors.card,
+        title = { Text(if (initial == null) "Kategori Baru" else "Edit Kategori", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nama Kategori *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text("Nama Kategori *") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
                 LazyVerticalGrid(columns = GridCells.Fixed(6), modifier = Modifier.height(100.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(CATEGORY_COLORS) { hex ->
+                    gridItems(CATEGORY_COLORS) { hex ->
                         Box(Modifier.size(34.dp).clip(CircleShape).background(hex.toColorSafe())
-                            .border(if (color == hex) 3.dp else 0.dp, Color.Black, CircleShape).clickable { color = hex })
+                            .border(if (color == hex) 3.dp else 0.dp, AppColors.ink, CircleShape).clickable { color = hex })
                     }
                 }
             }
@@ -128,7 +182,7 @@ fun CategoryEditorDlg(app: AppContainer, initial: CategoryEntity?, onDismiss: ()
                     val cat = (initial ?: CategoryEntity(businessId = SessionManager.businessId)).copy(name = name.trim(), colorHex = color)
                     app.catalogRepo.saveCategory(cat); app.triggerSyncInBackground(); onDismiss()
                 }
-            }) { Text("Simpan") }
+            }) { Text("Simpan", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
@@ -141,12 +195,14 @@ fun StockAdjustDlg(app: AppContainer, outletId: String, prod: ProductEntity, cur
     var minTxt by remember { mutableStateOf((cur?.minStock ?: 5).toString()) }
     var note by remember { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = onDismiss, title = { Text("Stok: ${prod.name}") },
+        onDismissRequest = onDismiss,
+        containerColor = AppColors.card,
+        title = { Text("Stok: ${prod.name}", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(AppSp.sm)) {
-                OutlinedTextField(qtyTxt, { qtyTxt = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Jumlah Stok Saat Ini") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(minTxt, { minTxt = it.filter { c -> c.isDigit() }.take(4) }, label = { Text("Batas Alert Stok Menipis") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(note, { note = it }, label = { Text("Keterangan (cth: restock pasar)") }, singleLine = true)
+                OutlinedTextField(qtyTxt, { qtyTxt = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Jumlah Stok Saat Ini") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card)
+                OutlinedTextField(minTxt, { minTxt = it.filter { c -> c.isDigit() }.take(4) }, label = { Text("Batas Alert Stok Menipis") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = AppRd.card)
+                OutlinedTextField(note, { note = it }, label = { Text("Keterangan (cth: restock pasar)") }, singleLine = true, shape = AppRd.card)
             }
         },
         confirmButton = {
@@ -155,7 +211,7 @@ fun StockAdjustDlg(app: AppContainer, outletId: String, prod: ProductEntity, cur
                     app.stockRepo.adjustStock(SessionManager.businessId, outletId, prod, qtyTxt.toIntOrNull() ?: 0, minTxt.toIntOrNull() ?: 5, note.ifBlank { "Update stok" })
                     app.triggerSyncInBackground(); onDismiss()
                 }
-            }) { Text("Simpan") }
+            }) { Text("Simpan", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
