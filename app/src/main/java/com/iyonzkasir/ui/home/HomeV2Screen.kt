@@ -430,12 +430,21 @@ fun HomeV2Screen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val shiftText = if (activeShift != null) {
-                            "Shift aktif sejak ${activeShift!!.openedAt.formatTime()}"
-                        } else {
-                            "Siap melayani transaksi"
+                        val canShift = cfg.enableShift && SessionManager.can(AppAccess.SHIFT)
+                        val shiftText = when {
+                            !canShift -> "Siap melayani transaksi"
+                            activeShift == null -> "Shift belum dibuka • Buka Shift ›"
+                            activeShift!!.staffId != (user?.id ?: "") -> "Shift ${activeShift!!.staffName} masih aktif • Serah Terima ›"
+                            else -> "Shift aktif sejak ${activeShift!!.openedAt.formatTime()}"
                         }
-                        Text(shiftText, style = MaterialTheme.typography.labelSmall, color = AppColors.inkMuted)
+                        val shiftColor = if (canShift && (activeShift == null || activeShift!!.staffId != (user?.id ?: ""))) AppColors.brand else AppColors.inkMuted
+                        Text(
+                            shiftText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (shiftColor == AppColors.brand) FontWeight.SemiBold else FontWeight.Normal,
+                            color = shiftColor,
+                            modifier = if (canShift) Modifier.clickable(onClick = onOpenShift) else Modifier
+                        )
                     }
                     if (SessionManager.can(AppAccess.POS)) {
                         Button(

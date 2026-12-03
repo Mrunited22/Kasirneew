@@ -6,11 +6,15 @@ import com.iyonzkasir.data.local.IyonzDatabase
 import com.iyonzkasir.data.local.LocalPrefEntity
 import com.iyonzkasir.data.remote.*
 import com.iyonzkasir.data.repo.*
+import com.iyonzkasir.hardware.AppSound
+import com.iyonzkasir.hardware.WebOrderNotifier
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AppContainer(private val appContext: Context) {
     val db: IyonzDatabase by lazy { IyonzDatabase.get(appContext) }
@@ -35,6 +39,7 @@ class AppContainer(private val appContext: Context) {
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
     private val listeners = CopyOnWriteArrayList<CloudListenerHandle>()
+    private val seenWebOrderIds = ConcurrentHashMap.newKeySet<String>()
 
     suspend fun loadInitialPreferences() {
         SessionManager.initFromPrefs(appContext)
@@ -113,10 +118,38 @@ class AppContainer(private val appContext: Context) {
         }
 
         ioScope.launch {
-            val slug = prefRepo.getWebSlug()
-            if (slug.isNotBlank() && SessionManager.businessId == bizId) {
-                listeners += gateway.listenWebOrders(slug, bizId) { webOrders ->
-                    ioScope.launch { db.webOrderDao().upsertAll(webOrders) }
+            val outlets = db.outletDao().getActiveSync()
+            val fallbackSlug = prefRepo.getWebSlug()
+            val targets = buildList {
+                outlets.filter { it.webSlug.isNotBlank() }.forEach { o ->
+                    if (devOutlet == "ALL" || o.id == devOutlet) add(o.webSlug to o.id)
+                }
+                if (isEmpty() && fallbackSlug.isNotBlank()) {
+                    val defOut = if (devOutlet != "ALL") devOutlet else outlets.firstOrNull { it.isMain }?.id ?: outlets.firstOrNull()?.id.orEmpty()
+                    add(fallbackSlug to defOut)
+                }
+            }.distinctBy { it.first }
+
+            if (SessionManager.businessId != bizId) return@launch
+            targets.forEach { (slug, defaultOutletId) ->
+                val isFirst = AtomicBoolean(true)
+                listeners += gateway.listenWebOrders(slug, bizId, defaultOutletId) { webOrders ->
+                    val initial = isFirst.compareAndSet(true, false)
+                    ioScope.launch {
+                        db.webOrderDao().upsertAll(webOrders)
+                        if (initial) {
+                            webOrders.forEach { seenWebOrderIds.add(it.id) }
+                        } else {
+                            val newPending = webOrders.filter {
+                                it.status == WebOrderStatus.PENDING.id && seenWebOrderIds.add(it.id)
+                            }
+                            if (newPending.isNotEmpty()) {
+                                val soundOn = prefRepo.isSoundEnabled()
+                                newPending.forEach { ord -> WebOrderNotifier.notifyNewOrder(appContext, ord) }
+                                if (soundOn) AppSound.playSuccess()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -125,5 +158,6 @@ class AppContainer(private val appContext: Context) {
     fun stopRealtimeListeners() {
         listeners.forEach { runCatching { it.remove() } }
         listeners.clear()
+        seenWebOrderIds.clear()
     }
 }

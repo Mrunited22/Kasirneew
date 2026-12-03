@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -34,26 +35,32 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val outlets by app.teamRepo.activeOutlets.collectAsState(initial = emptyList())
     var selectedOutletId by remember { mutableStateOf("") }
-    var savedSlug by remember { mutableStateOf("") }
+    var savedGlobalSlug by remember { mutableStateOf("") }
     var slugInput by remember { mutableStateOf("") }
     var tableNo by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        savedSlug = app.prefRepo.getWebSlug()
-        slugInput = savedSlug
-    }
+    LaunchedEffect(Unit) { savedGlobalSlug = app.prefRepo.getWebSlug() }
     LaunchedEffect(outlets) {
         if (selectedOutletId.isBlank() && outlets.isNotEmpty()) {
             selectedOutletId = SessionManager.activeTransactionOutletId(outlets.first().id)
         }
     }
     val chosenOutlet = outlets.firstOrNull { it.id == selectedOutletId } ?: outlets.firstOrNull()
-    val activeUrl = if (savedSlug.isNotBlank()) {
-        val base = "https://iyonzkasirv2.web.app/?store=$savedSlug"
-        if (tableNo.isBlank()) base else "$base&meja=${tableNo.trim()}"
+    val effectiveSavedSlug = remember(chosenOutlet, savedGlobalSlug) {
+        chosenOutlet?.webSlug?.takeIf { it.isNotBlank() }
+            ?: if (chosenOutlet?.isMain == true) savedGlobalSlug else ""
+    }
+    LaunchedEffect(chosenOutlet?.id, effectiveSavedSlug) {
+        slugInput = effectiveSavedSlug
+        statusMsg = null
+    }
+
+    val activeUrl = if (effectiveSavedSlug.isNotBlank()) {
+        val base = "https://iyonzkasirv2.web.app/?store=$effectiveSavedSlug"
+        if (tableNo.isBlank() || !BusinessConfigState.current.enableTables) base else "$base&meja=${tableNo.trim()}"
     } else ""
 
     Scaffold(
@@ -62,7 +69,7 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
             Column {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.card, titleContentColor = AppColors.ink),
-                    title = { Text("Menu Online & Link Meja", fontWeight = FontWeight.Bold) },
+                    title = { Text("Menu Online & Link Cabang", fontWeight = FontWeight.Bold) },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } }
                 )
                 HorizontalDivider(thickness = 1.dp, color = AppColors.border)
@@ -77,20 +84,42 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
                 Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
                     Text("PUBLIKASI MENU DIGITAL", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
                     if (outlets.size > 1) {
+                        Text("Pilih cabang (setiap cabang bisa punya link & nomor WA berbeda):", style = MaterialTheme.typography.bodySmall, color = AppColors.inkMuted)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSp.xs)) {
                             items(outlets, key = { it.id }) { o ->
                                 CleanFilterPill(o.name, o.id == chosenOutlet?.id, { selectedOutletId = o.id })
                             }
                         }
                     }
+
+                    if (chosenOutlet != null && chosenOutlet.phoneWa.isBlank()) {
+                        CleanCard(
+                            Modifier.fillMaxWidth(),
+                            containerColor = AppColors.brandSoft,
+                            borderColor = AppColors.brand.copy(alpha = 0.35f)
+                        ) {
+                            Row(Modifier.padding(AppSp.md), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.WarningAmber, null, tint = AppColors.brand, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(AppSp.sm))
+                                Text(
+                                    "No. WhatsApp '${chosenOutlet.name}' belum diisi. Isi di Kelola > Cabang agar checkout pembeli langsung kirim ke WA cabang ini.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AppColors.ink
+                                )
+                            }
+                        }
+                    } else if (chosenOutlet != null) {
+                        Text("Tujuan WA Cabang: ${normalizeWaPhone(chosenOutlet.phoneWa)}", style = MaterialTheme.typography.labelSmall, color = AppColors.success, fontWeight = FontWeight.SemiBold)
+                    }
+
                     OutlinedTextField(
                         value = slugInput,
                         onValueChange = {
                             slugInput = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' }.take(32)
                             statusMsg = null
                         },
-                        label = { Text("Link Toko (Store ID) *") },
-                        placeholder = { Text("cth: warung-berkah") },
+                        label = { Text("Link Toko (${chosenOutlet?.name ?: "Toko"}) *") },
+                        placeholder = { Text("cth: warung-berkah-pusat") },
                         supportingText = { Text("Huruf kecil, angka, dan tanda '-' (min 3 karakter)") },
                         singleLine = true,
                         enabled = !busy,
@@ -111,6 +140,13 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
                                     busy = false; isError = true
                                     statusMsg = "Link '$cleanSlug' sudah dipakai toko lain"; return@launch
                                 }
+                                chosenOutlet?.let {
+                                    app.teamRepo.saveOutlet(it.copy(webSlug = cleanSlug))
+                                }
+                                if (chosenOutlet?.isMain == true || savedGlobalSlug.isBlank()) {
+                                    app.prefRepo.setWebSlug(cleanSlug)
+                                    savedGlobalSlug = cleanSlug
+                                }
                                 app.syncNow()
                                 val prods = app.catalogRepo.products.first()
                                 val bundles = app.catalogRepo.bundles.first()
@@ -126,6 +162,7 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
                                 val res = app.gateway.publishWebStorefront(
                                     businessId = SessionManager.businessId,
                                     slug = cleanSlug,
+                                    outletId = chosenOutlet?.id.orEmpty(),
                                     storeName = chosenOutlet?.name ?: "Toko Saya",
                                     address = chosenOutlet?.address ?: "",
                                     phoneWa = normalizeWaPhone(chosenOutlet?.phoneWa ?: ""),
@@ -138,10 +175,9 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
                                 )
                                 busy = false
                                 res.onSuccess {
-                                    app.prefRepo.setWebSlug(cleanSlug)
-                                    savedSlug = cleanSlug; slugInput = cleanSlug
+                                    slugInput = cleanSlug
                                     app.startRealtimeListeners()
-                                    isError = false; statusMsg = "✅ Menu online berhasil dipublikasikan!"
+                                    isError = false; statusMsg = "✅ Menu online '${chosenOutlet?.name}' berhasil dipublikasikan!"
                                 }.onFailure {
                                     isError = true; statusMsg = "❌ Gagal: ${it.message}"
                                 }
@@ -164,8 +200,10 @@ fun WebStoreV2Screen(app: AppContainer, onBack: () -> Unit) {
             if (activeUrl.isNotBlank()) {
                 CleanCard(Modifier.fillMaxWidth(), shape = AppRd.cardLg) {
                     Column(Modifier.padding(AppSp.lg), verticalArrangement = Arrangement.spacedBy(AppSp.md)) {
-                        Text("LINK PEMBELI / QR MEJA", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
-                        OutlinedTextField(tableNo, { tableNo = it.take(10) }, label = { Text("Nomor Meja (opsional)") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
+                        Text("LINK PEMBELI / QR ${if (BusinessConfigState.current.enableTables) "MEJA" else "TOKO"}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.inkMuted)
+                        if (BusinessConfigState.current.enableTables) {
+                            OutlinedTextField(tableNo, { tableNo = it.take(10) }, label = { Text("Nomor Meja (opsional)") }, singleLine = true, shape = AppRd.card, modifier = Modifier.fillMaxWidth())
+                        }
                         Surface(color = AppColors.cardAlt, shape = AppRd.card, border = BorderStroke(1.dp, AppColors.border)) {
                             Text(activeUrl, Modifier.padding(AppSp.md).fillMaxWidth(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = AppColors.ink)
                         }

@@ -80,6 +80,7 @@ internal class FirebaseCatalogHelper {
                 address = d.getString("address") ?: "",
                 phoneWa = d.getString("phoneWa") ?: "",
                 footerReceipt = d.getString("footerReceipt") ?: "Terima kasih",
+                webSlug = d.getString("webSlug") ?: "",
                 isMain = d.getBoolean("isMain") ?: false,
                 active = d.getBoolean("active") ?: true,
                 updatedAt = d.getLong("updatedAt") ?: 0L,
@@ -281,7 +282,7 @@ internal class FirebaseCatalogHelper {
     }
 
     suspend fun publishWebStorefront(
-        businessId: String, slug: String, storeName: String, address: String,
+        businessId: String, slug: String, outletId: String = "", storeName: String, address: String,
         phoneWa: String, themeColorHex: String, taxPercent: Int,
         products: List<ProductEntity>, bundles: List<BundleEntity>,
         groupsMap: Map<String, List<BundleGroupEntity>>, optionsMap: Map<String, List<BundleOptionEntity>>
@@ -299,7 +300,7 @@ internal class FirebaseCatalogHelper {
 
         val cfg = BusinessConfigState.current
         storeRef.collection("info").document("config").set(mapOf(
-            "storeId" to slug, "ownerUid" to businessId, "nama" to storeName,
+            "storeId" to slug, "outletId" to outletId, "ownerUid" to businessId, "nama" to storeName,
             "alamat" to address, "teleponWA" to phoneWa, "temaWarna" to themeColorHex,
             "pajakPersen" to (if (cfg.enableTax) taxPercent else 0),
             "businessMode" to cfg.mode,

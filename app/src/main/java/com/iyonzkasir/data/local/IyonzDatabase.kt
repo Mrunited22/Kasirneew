@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
         MemberTxEntity::class, VoucherEntity::class, WebOrderInboxEntity::class,
         AuditEntryEntity::class, LocalPrefEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class IyonzDatabase : RoomDatabase() {
@@ -42,6 +42,12 @@ abstract class IyonzDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "iyonzkasir_v2.db"
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE outlets ADD COLUMN webSlug TEXT NOT NULL DEFAULT ''")
+            }
+        }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -89,7 +95,7 @@ abstract class IyonzDatabase : RoomDatabase() {
 
         private fun buildDb(appContext: Context): IyonzDatabase {
             return Room.databaseBuilder(appContext, IyonzDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

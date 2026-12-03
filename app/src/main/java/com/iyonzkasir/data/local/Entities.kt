@@ -14,6 +14,7 @@ data class OutletEntity(
     val address: String = "",
     val phoneWa: String = "",
     val footerReceipt: String = "Terima kasih sudah berbelanja",
+    val webSlug: String = "",
     val isMain: Boolean = false,
     val active: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis(),

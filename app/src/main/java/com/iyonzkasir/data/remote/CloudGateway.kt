@@ -70,6 +70,7 @@ interface CloudSyncGateway {
     suspend fun publishWebStorefront(
         businessId: String,
         slug: String,
+        outletId: String = "",
         storeName: String,
         address: String,
         phoneWa: String,
@@ -83,7 +84,7 @@ interface CloudSyncGateway {
 
     suspend fun updateWebOrderStatus(storeSlug: String, webOrderId: String, status: String)
 
-    fun listenWebOrders(storeSlug: String, businessId: String, onReceive: (List<WebOrderInboxEntity>) -> Unit): CloudListenerHandle
+    fun listenWebOrders(storeSlug: String, businessId: String, defaultOutletId: String = "", onReceive: (List<WebOrderInboxEntity>) -> Unit): CloudListenerHandle
     fun listenKitchenOrders(businessId: String, outletId: String, onReceive: (List<Pair<OrderEntity, List<OrderItemEntity>>>) -> Unit): CloudListenerHandle
     fun listenTeamUpdates(businessId: String, onStaffUpdate: (List<StaffEntity>) -> Unit): CloudListenerHandle
     fun listenBusinessConfig(businessId: String, onUpdate: (BusinessConfig) -> Unit): CloudListenerHandle

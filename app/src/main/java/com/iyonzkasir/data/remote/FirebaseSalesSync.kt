@@ -88,7 +88,7 @@ class FirebaseCloudGateway : CloudSyncGateway {
         items.forEach { o ->
             col.document(o.id).set(mapOf(
                 "name" to o.name, "address" to o.address, "phoneWa" to o.phoneWa,
-                "footerReceipt" to o.footerReceipt, "isMain" to o.isMain,
+                "footerReceipt" to o.footerReceipt, "webSlug" to o.webSlug, "isMain" to o.isMain,
                 "active" to o.active, "updatedAt" to o.updatedAt
             )).await()
         }
@@ -278,12 +278,12 @@ class FirebaseCloudGateway : CloudSyncGateway {
     }
 
     override suspend fun publishWebStorefront(
-        businessId: String, slug: String, storeName: String, address: String,
+        businessId: String, slug: String, outletId: String, storeName: String, address: String,
         phoneWa: String, themeColorHex: String, taxPercent: Int,
         products: List<ProductEntity>, bundles: List<BundleEntity>,
         groupsMap: Map<String, List<BundleGroupEntity>>, optionsMap: Map<String, List<BundleOptionEntity>>
     ) = catalog.publishWebStorefront(
-        businessId, slug, storeName, address, phoneWa, themeColorHex,
+        businessId, slug, outletId, storeName, address, phoneWa, themeColorHex,
         taxPercent, products, bundles, groupsMap, optionsMap
     )
 
@@ -292,7 +292,7 @@ class FirebaseCloudGateway : CloudSyncGateway {
         FbRefs.store(storeSlug).collection("orders").document(webOrderId).update("status", status).await()
     }
 
-    override fun listenWebOrders(storeSlug: String, businessId: String, onReceive: (List<WebOrderInboxEntity>) -> Unit): CloudListenerHandle {
+    override fun listenWebOrders(storeSlug: String, businessId: String, defaultOutletId: String, onReceive: (List<WebOrderInboxEntity>) -> Unit): CloudListenerHandle {
         if (storeSlug.isBlank()) return object : CloudListenerHandle { override fun remove() {} }
         val reg = FbRefs.store(storeSlug).collection("orders")
             .orderBy("timestamp", Query.Direction.DESCENDING).limit(50)
@@ -316,7 +316,7 @@ class FirebaseCloudGateway : CloudSyncGateway {
                         })
                     }
                     WebOrderInboxEntity(
-                        id = d.id, businessId = businessId, outletId = d.getString("outletId") ?: "",
+                        id = d.id, businessId = businessId, outletId = (d.getString("outletId") ?: "").ifBlank { defaultOutletId },
                         customerName = d.getString("customerNama") ?: "", customerPhone = d.getString("customerTelepon") ?: "",
                         tableNumber = d.getString("meja") ?: "", note = d.getString("catatan") ?: "",
                         itemsJson = arr.toString(), subtotal = d.getLong("subtotal") ?: 0L,

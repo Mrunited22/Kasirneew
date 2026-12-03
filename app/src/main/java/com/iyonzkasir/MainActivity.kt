@@ -36,7 +36,12 @@ import androidx.navigation.navArgument
 import com.iyonzkasir.core.*
 import com.iyonzkasir.data.local.OrderEntity
 import com.iyonzkasir.di.AppContainer
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import com.iyonzkasir.hardware.ThermalPrinter
+import com.iyonzkasir.hardware.WebOrderNotifier
 import com.iyonzkasir.ui.activity.*
 import com.iyonzkasir.ui.auth.*
 import com.iyonzkasir.ui.home.HomeV2Screen
@@ -198,7 +203,17 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
     val posController = remember(app) { PosV2Controller(app) }
     var activitySection by remember { mutableStateOf<ActivitySection?>(null) }
 
-    LaunchedEffect(Unit) { app.startRealtimeListeners(); app.triggerSyncInBackground() }
+    val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        app.startRealtimeListeners()
+        app.triggerSyncInBackground()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    val webBanner by WebOrderNotifier.bannerAlert.collectAsState()
     LaunchedEffect(user) { if (user == null) onSwitchUser() }
 
     val canHome = SessionManager.can(AppAccess.HOME)
@@ -299,10 +314,11 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
             }
         }
     ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
         NavHost(
             navController = shellNav,
             startDestination = startTab,
-            modifier = Modifier.padding(pad),
+            modifier = Modifier.fillMaxSize(),
             enterTransition = { fadeIn(tween(110)) },
             exitTransition = { fadeOut(tween(110)) },
             popEnterTransition = { fadeIn(tween(110)) },
@@ -389,6 +405,39 @@ private fun MainShell(app: AppContainer, onSwitchUser: () -> Unit, onLogoutBusin
             composable("manage_printer") { PrinterAndReceiptV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_theme_backup") { ThemeAndBackupV2Screen(app) { shellNav.popBackStack() } }
             composable("manage_audit") { AuditLogV2Screen(app) { shellNav.popBackStack() } }
+        }
+        webBanner?.let { alert ->
+            if (SessionManager.can(AppAccess.WEB_ORDERS)) {
+                CleanCard(
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(AppSp.md),
+                    shape = AppRd.cardLg,
+                    containerColor = AppColors.brand,
+                    borderColor = AppColors.brandDark,
+                    shadowElevation = 6.dp
+                ) {
+                    Row(Modifier.padding(horizontal = AppSp.md, vertical = AppSp.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.NotificationsActive, null, tint = Color.White)
+                        Spacer(Modifier.width(AppSp.sm))
+                        Column(Modifier.weight(1f)) {
+                            Text("Pesanan Online Baru!", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(
+                                "${alert.customerName} • ${alert.total.toRupiah()}" + if (alert.tableNumber.isNotBlank()) " • Meja ${alert.tableNumber}" else "",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = Color.White
+                            )
+                        }
+                        TextButton(onClick = {
+                            WebOrderNotifier.dismissBanner()
+                            activitySection = ActivitySection.WEB
+                            shellNav.navigate("tab_activity") { popUpTo(startTab); launchSingleTop = true }
+                        }) { Text("Lihat", color = Color.White, fontWeight = FontWeight.Bold) }
+                        IconButton(onClick = { WebOrderNotifier.dismissBanner() }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 }
